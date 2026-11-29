@@ -4,7 +4,7 @@
 
 课表、考试安排、玉兰卡余额和校园跑状态使用原生 Compose 界面；成绩查询、智慧图书馆、办事大厅、体质测评等**原样承载学校业务网页**。原生部分负责 Material Design 外壳、导航、登录态和 WebView 体验——数据始终来自学校系统。
 
-> 当前版本：1.7.5；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
+> 当前版本：1.7.6；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
 
 > 版本号统一按 `MAJOR.MINOR.PATCH`：
 > `MAJOR` 用于架构/交互大改，`MINOR` 用于新增功能模块或一批功能，`PATCH` 只用于修 bug、文案和小调整。`versionCode` 每次发版只加 1。
@@ -52,6 +52,13 @@
 ---
 
 ## 二、两版之间修了什么（v1.0.0 → v1.7.1）
+
+### 0. v1.7.6：玉兰卡扫一扫修复 + 虚拟卡
+
+- 扫一扫补齐 whistle 容器协议：页面加载完成后回调 `Whistle.__onReady()`，并实现 `checkJsApi`、`notifyUser`、`httpRequestData`、`startNativePage`、`closeWindow`、`getNetworkType`、`getDeviceId`、`setOrientation`；`getVersion` 的字段名改回官方的 `whistle_version`。此前 H5 能发起扫码，但结果回来后找不到回调处理，表现就是“扫上了没反应”。
+- 扫码结果按官方格式编码（换行/制表符/反斜杠先转义，再做 URLEncoder），并额外回调一次 `__onScanCallback`。
+- 扫码页针对机具二维码优化：只解码二维码和常见一维码、开启 `TRY_HARDER`、连续对焦 + 测光、锁定竖屏，并加了手电筒开关；识别成功后原生 Toast + 震动反馈。
+- 新增虚拟卡：从玉兰卡页面「出示虚拟卡」直接打开，走官方 `m=QRCode&a=generateTimeLimitedStr&ver_type=myCard` 接口生成二维码，5 分钟自动刷新，同时轮询 `getSchoolCardResult` 显示支付结果；玉兰卡 H5 里的「虚拟卡」按钮（`startNativePage` / `schoolCard`）也接到同一个页面。
 
 ### 0. v1.7.5：校园跑改为倒计时判定
 

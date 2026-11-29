@@ -90,6 +90,12 @@
             android:theme="@style/Theme.IdutMaterial" />
 
         <activity
+            android:name=".VirtualCardActivity"
+            android:exported="false"
+            android:label="虚拟卡"
+            android:theme="@style/Theme.IdutMaterial" />
+
+        <activity
             android:name=".NetworkActivity"
             android:exported="false"
             android:label="网络自助"

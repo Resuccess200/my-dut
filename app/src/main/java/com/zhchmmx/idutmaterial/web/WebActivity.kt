@@ -9,10 +9,15 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Message
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
@@ -40,13 +45,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.zxing.DecodeHintType
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.google.android.material.button.MaterialButton
 import com.zhchmmx.idutmaterial.R
+import com.zhchmmx.idutmaterial.VirtualCardActivity
 import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.LoginBus
+import com.zhchmmx.idutmaterial.data.WhistleHttp
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 
 class WebActivity : ComponentActivity() {
 
@@ -67,6 +77,9 @@ class WebActivity : ComponentActivity() {
          * 玉兰卡 H5 会检查这个标记，否则弹出“请使用微信客户端或i大工客户端进入”。
          */
         const val WEISHAO_UA_SUFFIX = " weishao(3.3.12.75026)"
+
+        /** 对 H5 汇报的容器版本，和官方 i大工 一致。 */
+        private const val CONTAINER_VERSION = "3.3.12"
 
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -113,15 +126,34 @@ class WebActivity : ComponentActivity() {
             if (commandId.isNullOrBlank() || target == null) return@registerForActivityResult
             val contents = result.contents
             if (!contents.isNullOrBlank()) {
+                // 官方 ScanQRCodeCommand 对扫码结果的处理：先把换行、制表符和反斜杠
+                // 手动转义，再整体做一次 URLEncoder.encode。H5 收到后按原样解一次，
+                // 这里的顺序不能换成 Uri.encode，否则带换行/特殊字符的码会解析失败。
+                val escaped = contents
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r")
+                    .replace("\t", "\\t")
+                    .replace("\\", "%5c")
                 val payload = JSONObject()
-                    .put("resultStr", Uri.encode(contents))
+                    .put("resultStr", URLEncoder.encode(escaped, "UTF-8"))
                     // 原版扫码结果用的是 type=raw，并带 errMsg；
                     // 玉兰卡 H5 的回调会按原版字段判断。
                     .put("type", "raw")
                     .put("scanType", "qrCode")
                     .put("errMsg", "scanQRCode:ok")
                     .toString()
+                // 原生侧先给一次明确反馈：系统自带的扫码页只有“滴”一声，
+                // 玉兰卡这种入口很容易让人以为没扫上。
+                notifyScanSucceeded()
                 dispatchWhistleCallback(target, commandId, "__onCommandSuccessCallback", payload)
+                // 官方扫码枪模式走的是 __onScanCallback，部分 H5 只监听这个回调，
+                // 多调一次不影响正常页面（未定义时会被 JSON 里的判断挡掉）。
+                target.post {
+                    target.evaluateJavascript(
+                        "if(window.Whistle&&Whistle.__onScanCallback){Whistle.__onScanCallback(${JSONObject.quote(payload)});}",
+                        null
+                    )
+                }
             } else {
                 dispatchWhistleCallback(
                     target,
@@ -332,6 +364,12 @@ class WebActivity : ComponentActivity() {
                 progressBar.visibility = View.GONE
                 CookieManager.getInstance().flush()
                 LoginBus.refresh(this@WebActivity)
+                // 官方 InnerBrowser 在每个页面加载完成后都会通知 whistle.js：
+                //   Whistle.__onReady();
+                // 玉兰卡 H5 的命令回调和页面初始化都挂在这个 ready 之后，
+                // 不调用的话页面能发起 issueCommand，但回调回来时找不到处理函数，
+                // 表现就是“扫上了却没有任何反应”。
+                markWhistleReady(view)
             }
 
             override fun onReceivedError(
@@ -427,22 +465,201 @@ class WebActivity : ComponentActivity() {
     }
 
     private inner class WhistleBridge(private val target: WebView) {
+
+        private val supportedApis = setOf(
+            "scanQRCode",
+            "checkJsApi",
+            "notifyUser",
+            "httpRequestData",
+            "startNativePage",
+            "getVersion",
+            "getNetworkType",
+            "getDeviceId",
+            "setOrientation",
+            "closeWindow"
+        )
+
         @JavascriptInterface
         fun issueCommand(commandId: String?, apiName: String?, paras: String?) {
             if (commandId.isNullOrBlank() || apiName.isNullOrBlank()) return
+            val params = try {
+                JSONObject(paras.orEmpty().ifBlank { "{}" })
+            } catch (_: Exception) {
+                JSONObject()
+            }
             when (apiName) {
                 "scanQRCode" -> launchScan(commandId, target)
-                "getVersion" -> {
-                    val payload = JSONObject().put("version", "3.3.12").toString()
-                    dispatchWhistleCallback(target, commandId, "__onCommandSuccessCallback", payload)
+
+                "getVersion" -> success(
+                    commandId,
+                    JSONObject()
+                        // 官方 GetVersionCommand 的字段名是 whistle_version，
+                        // 玉兰卡 H5 会按这个字段判断容器版本。
+                        .put("whistle_version", CONTAINER_VERSION)
+                        .put("version", CONTAINER_VERSION)
+                )
+
+                "checkJsApi" -> {
+                    val result = JSONObject()
+                    val names = mutableListOf<String>()
+                    val list = params.optJSONArray("jsApiList")
+                    if (list != null) {
+                        for (i in 0 until list.length()) {
+                            names.add(list.optString(i))
+                        }
+                    } else {
+                        // 兼容 "scanQRCode,notifyUser" 这种逗号分隔写法。
+                        params.optString("jsApiList")
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .forEach { names.add(it) }
+                    }
+                    names.forEach { name -> result.put(name, name in supportedApis) }
+                    success(commandId, JSONObject().put("checkResult", result))
                 }
-                else -> {
-                    val payload = JSONObject()
-                        .put("message", "当前版本暂不支持这个网页能力")
-                        .toString()
-                    dispatchWhistleCallback(target, commandId, "__onCommandFailCallback", payload)
+
+                "notifyUser" -> {
+                    val toast = params.optString("toast")
+                    if (toast.isNotBlank()) {
+                        runOnUiThread {
+                            Toast.makeText(this@WebActivity, toast, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    if (params.optBoolean("vibrate", false)) vibrate(40)
+                    success(commandId, JSONObject())
+                }
+
+                "httpRequestData" -> handleHttpRequest(commandId, params)
+
+                "startNativePage" -> {
+                    val pageName = params.optString("pageName")
+                    val activity = params.optString("activity")
+                    val wantsCard = pageName == "schoolCard" ||
+                        activity.contains("MyCardActivity", ignoreCase = true)
+                    if (wantsCard) {
+                        runOnUiThread {
+                            startActivity(
+                                Intent(this@WebActivity, VirtualCardActivity::class.java)
+                            )
+                        }
+                        success(commandId, JSONObject())
+                    } else {
+                        fail(commandId, "当前版本暂不支持打开这个原生页面")
+                    }
+                }
+
+                "closeWindow" -> {
+                    runOnUiThread {
+                        val dialog = popupDialog
+                        if (dialog != null && dialog.isShowing) {
+                            dialog.dismiss()
+                            popupDialog = null
+                        } else if (!isFinishing) {
+                            finish()
+                        }
+                    }
+                    success(commandId, JSONObject())
+                }
+
+                "getNetworkType" -> success(
+                    commandId,
+                    JSONObject().put("networkType", currentNetworkType())
+                )
+
+                "getDeviceId" -> {
+                    val id = try {
+                        android.provider.Settings.Secure.getString(
+                            contentResolver,
+                            android.provider.Settings.Secure.ANDROID_ID
+                        ).orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    success(
+                        commandId,
+                        JSONObject().put("deviceId", id).put("whistleId", id)
+                    )
+                }
+
+                "setOrientation" -> {
+                    val orientation = when (params.optInt("toOrientation", 0)) {
+                        1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                        4 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                    runOnUiThread { requestedOrientation = orientation }
+                    success(commandId, JSONObject())
+                }
+
+                else -> fail(commandId, "当前版本暂不支持这个网页能力")
+            }
+        }
+
+        private fun success(commandId: String, payload: JSONObject) {
+            dispatchWhistleCallback(
+                target,
+                commandId,
+                "__onCommandSuccessCallback",
+                payload.toString()
+            )
+        }
+
+        private fun fail(commandId: String, message: String) {
+            dispatchWhistleCallback(
+                target,
+                commandId,
+                "__onCommandFailCallback",
+                JSONObject().put("message", message).toString()
+            )
+        }
+
+        /**
+         * 学校 H5 需要带官方签名调 whistlenew 接口时走这里。
+         * 回调里的 responseData 和官方 HttpRequestDataCommand 一样做了两次
+         * URLEncoder（内层把 + 换成 %20），H5 侧会 decode 两次。
+         */
+        private fun handleHttpRequest(commandId: String, params: JSONObject) {
+            val requestUrl = params.optString("requestUrl")
+            if (requestUrl.isBlank()) {
+                fail(commandId, "requestUrl not found")
+                return
+            }
+            val method = if (params.optString("methodName").equals("POST", true)) "POST" else "GET"
+            val requestParams = linkedMapOf<String, String>()
+            params.optJSONObject("requestParams")?.let { obj ->
+                obj.keys().forEach { key ->
+                    requestParams[key] = obj.optString(key)
                 }
             }
+            val headers = mutableMapOf<String, String>()
+            params.optJSONObject("headers")?.let { obj ->
+                obj.keys().forEach { key ->
+                    headers[key] = obj.optString(key)
+                }
+            }
+            Thread {
+                val response = WhistleHttp.call(
+                    this@WebActivity,
+                    requestUrl,
+                    requestParams,
+                    method = method,
+                    headers = headers
+                )
+                if (response.code !in 200..299) {
+                    fail(commandId, "HTTP ${response.code}")
+                    return@Thread
+                }
+                val encoded = try {
+                    val once = URLEncoder.encode(response.body, "UTF-8").replace("+", "%20")
+                    URLEncoder.encode(once, "UTF-8")
+                } catch (_: Exception) {
+                    ""
+                }
+                success(commandId, JSONObject().put("responseData", encoded))
+            }.start()
         }
 
         @JavascriptInterface
@@ -480,11 +697,21 @@ class WebActivity : ComponentActivity() {
             pendingScanCommandId = commandId
             pendingScanWebView = target
             val options = ScanOptions().apply {
-                setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
-                setPrompt("请将二维码或条形码放入取景框内")
-                setBeepEnabled(false)
-                setOrientationLocked(false)
+                // 玉兰卡机具上是二维码，少数水控/超市机具用 CODE_128。
+                // 不再用 ALL_CODE_TYPES：每帧少试十几种格式，识别明显更快。
+                setDesiredBarcodeFormats(
+                    ScanOptions.QR_CODE,
+                    ScanOptions.CODE_128,
+                    ScanOptions.EAN_13
+                )
+                setPrompt("将机具上的二维码放入框内，即可自动识别")
+                setBeepEnabled(true)
+                // 和竖屏取景页保持一致，避免相机预览方向与 Activity 方向错位。
+                setOrientationLocked(true)
                 setBarcodeImageEnabled(false)
+                // 小码和斜着扫的情况，靠 TRY_HARDER 多试几轮解码。
+                addExtra(DecodeHintType.TRY_HARDER.name, true)
+                addExtra(DecodeHintType.CHARACTER_SET.name, "UTF-8")
                 setCaptureActivity(PortraitCaptureActivity::class.java)
             }
             try {
@@ -509,10 +736,68 @@ class WebActivity : ComponentActivity() {
         payload: String
     ) {
         target.post {
-            val script = "if(window.Whistle&&Whistle.$method){" +
-                "Whistle.$method(${JSONObject.quote(commandId)},${JSONObject.quote(payload)});" +
-                "}"
-            target.evaluateJavascript(script, null)
+            try {
+                val script = "if(window.Whistle&&Whistle.$method){" +
+                    "Whistle.$method(${JSONObject.quote(commandId)},${JSONObject.quote(payload)});" +
+                    "}"
+                target.evaluateJavascript(script, null)
+            } catch (_: Exception) {
+                // 页面已经关闭时忽略，避免回调把 App 带崩。
+            }
+        }
+    }
+
+    /** 通知 whistle.js：原生容器已经就绪。和官方 InnerBrowser.onPageFinished 一致。 */
+    private fun markWhistleReady(view: WebView) {
+        view.post {
+            try {
+                view.evaluateJavascript(
+                    "if(window.Whistle&&Whistle.__onReady){Whistle.__onReady();}",
+                    null
+                )
+            } catch (_: Exception) {
+                // 页面已销毁时忽略。
+            }
+        }
+    }
+
+    /** 扫码成功时给一个不依赖网页实现的反馈，避免“扫上了却什么都没发生”。 */
+    private fun notifyScanSucceeded() {
+        try {
+            Toast.makeText(this, "扫描成功", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            // 页面可能正在退出，Toast 失败不影响回调。
+        }
+        vibrate(60)
+    }
+
+    private fun vibrate(millis: Long) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(millis)
+        } catch (_: Exception) {
+            // 没有马达或权限被限制时忽略。
+        }
+    }
+
+    private fun currentNetworkType(): String {
+        return try {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+                ?: return "none"
+            when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "4G"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "unknown"
+            }
+        } catch (_: Exception) {
+            "unknown"
         }
     }
 
@@ -550,6 +835,10 @@ class WebActivity : ComponentActivity() {
                 val url = request.url
                 if (url.scheme == "http" || url.scheme == "https") return false
                 return handleUrl(url)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                markWhistleReady(view)
             }
         }
         popupWebView.webChromeClient = object : WebChromeClient() {

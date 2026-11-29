@@ -61,6 +61,11 @@ class CardActivity : ComponentActivity() {
                             startActivity(
                                 Intent(this@CardActivity, LoginActivity::class.java)
                             )
+                        },
+                        onVirtualCard = {
+                            startActivity(
+                                Intent(this@CardActivity, VirtualCardActivity::class.java)
+                            )
                         }
                     )
                 }

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
@@ -74,6 +75,7 @@ fun CardScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenWeb: () -> Unit,
+    onVirtualCard: () -> Unit,
     onLogin: () -> Unit
 ) {
     Scaffold(
@@ -126,7 +128,8 @@ fun CardScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState()),
-                onOpenWeb = onOpenWeb
+                onOpenWeb = onOpenWeb,
+                onVirtualCard = onVirtualCard
             )
         }
     }
@@ -213,7 +216,8 @@ private fun CardFailure(
 private fun CardContent(
     state: CardUiState.Content,
     modifier: Modifier,
-    onOpenWeb: () -> Unit
+    onOpenWeb: () -> Unit,
+    onVirtualCard: () -> Unit
 ) {
     val info = state.info
     val balanceText = info.balance.toDoubleOrNull()
@@ -291,6 +295,22 @@ private fun CardContent(
                 }
             }
         }
+
+        Spacer(Modifier.height(22.dp))
+        Button(
+            onClick = onVirtualCard,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("出示虚拟卡")
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "在食堂机具上扫这个二维码即可消费，和实体卡共用余额。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         Spacer(Modifier.height(22.dp))
         Text(
