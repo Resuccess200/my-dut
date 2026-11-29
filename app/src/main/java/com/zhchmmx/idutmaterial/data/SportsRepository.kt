@@ -124,15 +124,29 @@ object SportsRepository {
         val pmDel = detail?.optJSONObject("pmDel") ?: rule.optJSONObject("pmDel")
         val active = pickActive(amDel, pmDel)
         val activeStatus = active?.optInt("exercise_run_status", -1) ?: -1
-
-        val running = isRun || (active != null && activeStatus == 1)
-        val rawDistance = (firstNumber(
+        val countdown = firstPositiveDuration(
             active,
-            "distance",
-            "run_distance",
-            "runDistance",
-            "already_distance"
-        ) ?: 0).coerceAtLeast(0)
+            "running_countdown_time",
+            "countdown",
+            "countdown_time"
+        )
+
+        // 只认详情里的有效倒计时：真正起跑后平台会下发 running_countdown_time；
+        // 没起跑、或上一次残留的 exercise_run_status=1 记录，倒计时为空/0，不能显示“已起跑”。
+        // isRun 只作为任务存在性兜底，不再单独决定运行状态。
+        val running = countdown != null && activeStatus != 2
+        val activeIsCurrentRecord = active != null && activeStatus != 1
+        val rawDistance = if (running || activeIsCurrentRecord) {
+            (firstNumber(
+                active,
+                "distance",
+                "run_distance",
+                "runDistance",
+                "already_distance"
+            ) ?: 0).coerceAtLeast(0)
+        } else {
+            0
+        }
         val rawGoal = firstPositiveInt(active, "require_distance", "requireDistance", "goal")
             ?: firstPositiveInt(rule, "require_distance", "requireDistance", "goal")
             ?: DEFAULT_GOAL_METERS
@@ -144,7 +158,7 @@ object SportsRepository {
         }
         val completed = activeStatus == 2 && success != false
         val hasTask = when {
-            active != null -> true
+            active != null && (running || activeStatus != 1) -> true
             isRun || amId != null || pmId != null -> true
             else -> hasAnyTask
         }
@@ -152,8 +166,11 @@ object SportsRepository {
         val goal = rawGoal
         val distance = rawDistance
         val ruleDistance = firstNumber(rule, "distance", "run_distance", "runDistance") ?: 0
-        val displayDistance = if (distance > 0) distance else ruleDistance.coerceAtLeast(0)
-        val countdown = firstPositiveInt(active, "running_countdown_time", "countdown", "countdown_time")
+        val displayDistance = if (running || activeStatus == 2) {
+            if (distance > 0) distance else ruleDistance.coerceAtLeast(0)
+        } else {
+            0
+        }
 
         val label = when {
             running -> "已起跑"
@@ -177,9 +194,13 @@ object SportsRepository {
             distanceMeters = if (completed && displayDistance <= 0) goal else displayDistance,
             goalMeters = goal,
             countdownSeconds = countdown,
-            timeText = active?.optString("exercise_run_time_show")
-                ?.takeIf { it.isNotBlank() }
-                ?: active?.optString("time")?.takeIf { it.isNotBlank() },
+            timeText = if (running || activeStatus != 1) {
+                active?.optString("exercise_run_time_show")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: active?.optString("time")?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            },
             updatedAt = System.currentTimeMillis(),
             isCompleted = completed,
             success = success,
@@ -224,21 +245,34 @@ object SportsRepository {
         val records = listOfNotNull(amDel, pmDel)
         if (records.isEmpty()) return null
 
-        // 起跑中的记录优先；两条都在跑时选倒计时更近/距离更长的那条。
-        val running = records.filter { it.optInt("exercise_run_status", -1) == 1 }
+        // 有有效倒计时的记录优先；没有倒计时的一律不当作正在跑。
+        val running = records.filter {
+            firstPositiveDuration(
+                it,
+                "running_countdown_time",
+                "countdown",
+                "countdown_time"
+            ) != null
+        }
         if (running.size > 1) {
             return running.maxByOrNull {
                 (firstNumber(it, "distance") ?: 0) * 1000 +
-                    (firstNumber(it, "running_countdown_time") ?: 0)
+                    (firstPositiveDuration(it, "running_countdown_time") ?: 0)
             }
         }
         running.firstOrNull()?.let { return it }
 
-        // 都结束后，选成功或距离更长的一条；避免早操的失败记录压过晚操的成功记录。
+        // 已结束记录优先，其次未起跑；最后才是没有倒计时的残留进行中记录。
         return records.maxByOrNull {
             val status = it.optInt("exercise_run_status", -1)
+            val statusRank = when (status) {
+                2 -> 30
+                0 -> 20
+                1 -> 10
+                else -> 0
+            }
             val success = it.optInt("issuccess", 0)
-            status * 10 + success * 5 + (firstNumber(it, "distance") ?: 0)
+            statusRank + success * 5 + (firstNumber(it, "distance") ?: 0)
         }
     }
 
@@ -259,6 +293,39 @@ object SportsRepository {
 
     private fun firstPositiveInt(json: JSONObject?, vararg keys: String): Int? =
         firstNumber(json, *keys)?.takeIf { it > 0 }
+
+    /**
+     * 倒计时可能是秒数（600），也可能是 HH:mm:ss / mm:ss。
+     * 只有大于 0 才代表当前真的在跑；没有这个字段就按未起跑处理。
+     */
+    private fun firstPositiveDuration(json: JSONObject?, vararg keys: String): Int? {
+        if (json == null) return null
+        for (key in keys) {
+            if (!json.has(key)) continue
+            val raw = json.opt(key)
+            val seconds = when (raw) {
+                is Number -> raw.toInt()
+                is String -> parseDuration(raw)
+                else -> null
+            }
+            if (seconds != null && seconds > 0) return seconds
+        }
+        return null
+    }
+
+    private fun parseDuration(raw: String): Int? {
+        val text = raw.trim()
+        if (text.isBlank()) return null
+        if (text.contains(":")) {
+            val parts = text.split(":").mapNotNull { it.toIntOrNull() }
+            return when (parts.size) {
+                2 -> parts[0] * 60 + parts[1]
+                3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+                else -> null
+            }
+        }
+        return number(text)
+    }
 
     /**
      * 官方前端实际读取的是：
