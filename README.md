@@ -4,7 +4,7 @@
 
 课表、考试安排、玉兰卡余额和校园跑状态使用原生 Compose 界面；成绩查询、智慧图书馆、办事大厅、体质测评等**原样承载学校业务网页**。原生部分负责 Material Design 外壳、导航、登录态和 WebView 体验——数据始终来自学校系统。
 
-> 当前版本：1.7.1；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
+> 当前版本：1.7.2；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
 
 > 版本号统一按 `MAJOR.MINOR.PATCH`：
 > `MAJOR` 用于架构/交互大改，`MINOR` 用于新增功能模块或一批功能，`PATCH` 只用于修 bug、文案和小调整。`versionCode` 每次发版只加 1。
@@ -52,6 +52,11 @@
 ---
 
 ## 二、两版之间修了什么（v1.0.0 → v1.7.1）
+
+### 0. v1.7.2：Actions 自动构建验证版
+
+- 本版由 GitHub Actions 的 tag 工作流自动构建并发布，不再使用本地构建产物。
+- 客户端更新检查会读取 latest Release；1.7.0 / 1.7.1 都可在软件内检测到 1.7.2。
 
 ### 0. v1.7.1：GitHub Release 更新链路
 
