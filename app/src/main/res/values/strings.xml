@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">My大工</string>
+    <string name="login">登录统一身份认证</string>
+    <string name="logout">退出登录</string>
+</resources>
