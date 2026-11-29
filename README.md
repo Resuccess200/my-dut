@@ -4,7 +4,7 @@
 
 课表、考试安排、玉兰卡余额和校园跑状态使用原生 Compose 界面；成绩查询、智慧图书馆、办事大厅、体质测评等**原样承载学校业务网页**。原生部分负责 Material Design 外壳、导航、登录态和 WebView 体验——数据始终来自学校系统。
 
-> 当前版本：1.6.9；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
+> 当前版本：1.7.1；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
 
 > 版本号统一按 `MAJOR.MINOR.PATCH`：
 > `MAJOR` 用于架构/交互大改，`MINOR` 用于新增功能模块或一批功能，`PATCH` 只用于修 bug、文案和小调整。`versionCode` 每次发版只加 1。
@@ -51,7 +51,21 @@
 
 ---
 
-## 二、两版之间修了什么（v1.0.0 → v1.6.9）
+## 二、两版之间修了什么（v1.0.0 → v1.7.1）
+
+### 0. v1.7.1：GitHub Release 更新链路
+
+- 版本号升到 1.7.1，作为 1.7.0 内置更新服务的实际 Release 测试包。
+- 更新检查读取 `zhchmmx/my-dut` 的 latest release；无更新时静默结束，手动检查会明确提示。
+- Release 资产固定为 `MyDUT.apk`，下载后通过 FileProvider 拉起系统安装器。
+
+### 0. v1.7.0：服务列表删除与自动更新底座
+
+- 服务列表和「全部服务」页对已加入的原版服务增加红色垃圾桶，可从服务列表移除；移除时同步清理首页快捷入口。
+- 启动时自动检查 GitHub Release，也可在「我的」页手动检查更新。
+- 检查更新优先走 `gh-proxy.com` / `gh-proxy.org` 代理，再回退 `api.github.com` 和 `releases.atom`。
+- APK 下载依次尝试 `ghfast.top`、`gh-proxy.com`、`ghproxy.net`、`gh-proxy.org`，避免国内直连 GitHub 失败。
+- 增加 FileProvider 与 `REQUEST_INSTALL_PACKAGES`，下载完成后直接打开系统安装器。
 
 ### 0. v1.6.9：全部服务搜索、官方图标与两步添加
 
