@@ -236,7 +236,13 @@ private fun ContentState(
     val isCurrentWeek = currentWeek == activeWeek
     val filtered = courses.filter { it.weeksAll || activeWeek in it.weeks }
     val courseCount = courses.map { it.name }.distinct().size
-    val today = remember { LocalDate.now().dayOfWeek.value }
+    val todayDate = remember { LocalDate.now() }
+    val today = todayDate.dayOfWeek.value
+    val weekStart = currentWeek?.let { current ->
+        todayDate
+            .minusDays((today - 1).toLong())
+            .plusWeeks((activeWeek - current).toLong())
+    }
     val maxPeriod = maxOf(
         12,
         schedule.timeSlots.maxOfOrNull { it.indexNo } ?: 0,
@@ -284,7 +290,8 @@ private fun ContentState(
                     timeWidth = timeWidth,
                     dayWidth = dayWidth,
                     today = today,
-                    highlightToday = isCurrentWeek
+                    highlightToday = isCurrentWeek,
+                    weekStart = weekStart
                 )
                 Column(
                     modifier = Modifier
@@ -636,7 +643,8 @@ private fun DayHeader(
     timeWidth: Dp,
     dayWidth: Dp,
     today: Int,
-    highlightToday: Boolean
+    highlightToday: Boolean,
+    weekStart: LocalDate?
 ) {
     Row(
         modifier = Modifier
@@ -645,6 +653,8 @@ private fun DayHeader(
     ) {
         Spacer(Modifier.width(timeWidth))
         for (day in 1..7) {
+            val isToday = highlightToday && today == day
+            val date = weekStart?.plusDays((day - 1).toLong())
             Column(
                 modifier = Modifier
                     .width(dayWidth)
@@ -655,13 +665,23 @@ private fun DayHeader(
                     text = dayName(day),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (highlightToday && today == day) {
+                    color = if (isToday) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     }
                 )
-                if (highlightToday && today == day) {
+                if (date != null) {
+                    Text(
+                        text = "${date.monthValue}/${date.dayOfMonth}",
+                        fontSize = 9.sp,
+                        color = if (isToday) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                } else if (isToday) {
                     Text(
                         text = "今天",
                         fontSize = 9.sp,
