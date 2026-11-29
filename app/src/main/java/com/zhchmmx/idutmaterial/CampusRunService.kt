@@ -50,7 +50,16 @@ class CampusRunService : Service() {
         }
 
         fun stop(context: Context) {
+            CampusRunHeartbeat.cancelAll(context)
             context.stopService(Intent(context, CampusRunService::class.java))
+        }
+
+        /** 心跳闹钟用的入口：立刻补一次刷新，而不是等下一次 delay。 */
+        fun refresh(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CampusRunService::class.java).setAction(ACTION_REFRESH)
+            )
         }
     }
 
@@ -59,6 +68,7 @@ class CampusRunService : Service() {
     private var startedAt = 0L
     private var lastWasRunning = false
     private var wakeLock: PowerManager.WakeLock? = null
+    private var heartbeatArmed = false
 
     override fun onCreate() {
         super.onCreate()
@@ -69,7 +79,8 @@ class CampusRunService : Service() {
                 context = this,
                 message = "等待起跑，起跑后自动显示实时进度",
                 contentIntent = contentIntent(),
-                stopIntent = stopIntent()
+                stopIntent = stopIntent(),
+                refreshIntent = refreshIntent()
             )
         )
         startLoop()
@@ -87,6 +98,15 @@ class CampusRunService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 从最近任务里划掉应用时，ColorOS 等系统可能顺手清掉服务；
+        // 排一个很快触发的闹钟，把监测服务拉回来。
+        if (SportsSessionStore.isMonitoring(this)) {
+            CampusRunHeartbeat.scheduleRestart(this)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         loopJob?.cancel()
@@ -115,18 +135,20 @@ class CampusRunService : Service() {
             if (snapshot.isRunning) {
                 lastWasRunning = true
                 keepCpuAwake()
+                armHeartbeat()
                 updateNotification(
                     CampusRunNotifications.buildActive(
-                        this, snapshot, contentIntent(), stopIntent()
+                        this, snapshot, contentIntent(), stopIntent(), refreshIntent()
                     )
                 )
                 delay(ACTIVE_INTERVAL_MS)
             } else {
                 releaseWakeLock()
+                disarmHeartbeat()
                 if (lastWasRunning || snapshot.isCompleted) {
                     updateNotification(
                         CampusRunNotifications.buildFinished(
-                            this, snapshot, contentIntent(), stopIntent()
+                            this, snapshot, contentIntent(), stopIntent(), refreshIntent()
                         )
                     )
                     SportsSessionStore.setMonitoring(this, false)
@@ -139,7 +161,8 @@ class CampusRunService : Service() {
                         this,
                         "监测中 · 未起跑",
                         contentIntent(),
-                        stopIntent()
+                        stopIntent(),
+                        refreshIntent()
                     )
                 )
                 delay(IDLE_INTERVAL_MS)
@@ -151,7 +174,8 @@ class CampusRunService : Service() {
                         this,
                         "本次监测已结束",
                         contentIntent(),
-                        stopIntent()
+                        stopIntent(),
+                        refreshIntent()
                     )
                 )
                 delay(2_000)
@@ -177,7 +201,7 @@ class CampusRunService : Service() {
         }
         updateNotification(
             CampusRunNotifications.buildIdle(
-                this, message, contentIntent(), stopIntent()
+                this, message, contentIntent(), stopIntent(), refreshIntent()
             )
         )
         if (error is SportsSessionMissingException || error is SportsAuthExpiredException) {
@@ -211,6 +235,22 @@ class CampusRunService : Service() {
         wakeLock = null
     }
 
+    /**
+     * 起跑后挂上 60 秒一次的心跳闹钟。系统把进程冻结时，闹钟至少能把
+     * 下一次刷新顶上去；服务被回收时也能借精确闹钟豁免重新拉起。
+     */
+    private fun armHeartbeat() {
+        if (heartbeatArmed) return
+        heartbeatArmed = true
+        CampusRunHeartbeat.schedule(this)
+    }
+
+    private fun disarmHeartbeat() {
+        if (!heartbeatArmed) return
+        heartbeatArmed = false
+        CampusRunHeartbeat.cancelHeartbeat(this)
+    }
+
     private fun updateNotification(notification: Notification) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(CampusRunNotifications.NOTIFICATION_ID, notification)
@@ -233,6 +273,8 @@ class CampusRunService : Service() {
         SportsSessionStore.setMonitoring(this, false)
         loopJob?.cancel()
         releaseWakeLock()
+        disarmHeartbeat()
+        CampusRunHeartbeat.cancelAll(this)
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
@@ -251,6 +293,13 @@ class CampusRunService : Service() {
         this,
         1,
         Intent(this, CampusRunService::class.java).setAction(ACTION_STOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun refreshIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        2,
+        Intent(this, CampusRunService::class.java).setAction(ACTION_REFRESH),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 }

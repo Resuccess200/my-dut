@@ -163,7 +163,7 @@ object AuthManager {
                     val cookieHost = if (host == "dlut.edu.cn") "sso.dlut.edu.cn" else host
                     manager.setCookie(
                         "https://$cookieHost/",
-                        "$name=$value; Domain=$domain; Path=$path; Max-Age=7200"
+                        "$name=$value; Domain=$domain; Path=$path; Max-Age=1209600"
                     )
                 }
             } catch (_: Exception) {

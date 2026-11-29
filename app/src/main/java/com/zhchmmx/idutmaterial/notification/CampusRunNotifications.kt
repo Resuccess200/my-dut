@@ -12,6 +12,9 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.zhchmmx.idutmaterial.R
 import com.zhchmmx.idutmaterial.data.CampusRunSnapshot
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 object CampusRunNotifications {
 
@@ -41,13 +44,15 @@ object CampusRunNotifications {
         context: Context,
         message: String,
         contentIntent: PendingIntent,
-        stopIntent: PendingIntent
+        stopIntent: PendingIntent,
+        refreshIntent: PendingIntent
     ): Notification = standard(
         context = context,
         title = "校园跑监测中",
         text = message,
         contentIntent = contentIntent,
         stopIntent = stopIntent,
+        refreshIntent = refreshIntent,
         progress = null
     )
 
@@ -55,13 +60,15 @@ object CampusRunNotifications {
         context: Context,
         snapshot: CampusRunSnapshot,
         contentIntent: PendingIntent,
-        stopIntent: PendingIntent
+        stopIntent: PendingIntent,
+        refreshIntent: PendingIntent
     ): Notification = standard(
         context = context,
         title = "校园跑已结束",
         text = "${snapshot.statusLabel} · 本次 ${if (snapshot.distanceMeters > 0) snapshot.distanceMeters else snapshot.goalMeters} 米",
         contentIntent = contentIntent,
         stopIntent = stopIntent,
+        refreshIntent = refreshIntent,
         progress = null
     )
 
@@ -69,10 +76,11 @@ object CampusRunNotifications {
         context: Context,
         snapshot: CampusRunSnapshot,
         contentIntent: PendingIntent,
-        stopIntent: PendingIntent
+        stopIntent: PendingIntent,
+        refreshIntent: PendingIntent
     ): Notification {
         return if (Build.VERSION.SDK_INT >= 36) {
-            buildLiveUpdate(context, snapshot, contentIntent, stopIntent)
+            buildLiveUpdate(context, snapshot, contentIntent, stopIntent, refreshIntent)
         } else {
             standard(
                 context = context,
@@ -80,12 +88,10 @@ object CampusRunNotifications {
                 text = runningText(snapshot),
                 contentIntent = contentIntent,
                 stopIntent = stopIntent,
+                refreshIntent = refreshIntent,
                 progress = snapshot.goalMeters.coerceAtLeast(1) to
                     snapshot.distanceMeters.coerceAtLeast(0),
-                subText = buildString {
-                    snapshot.period?.let { append(it).append(" · ") }
-                    append("已跑 ").append(snapshot.distanceMeters).append(" 米")
-                }
+                subText = detailText(snapshot)
             )
         }
     }
@@ -96,6 +102,7 @@ object CampusRunNotifications {
         text: String,
         contentIntent: PendingIntent,
         stopIntent: PendingIntent,
+        refreshIntent: PendingIntent,
         progress: Pair<Int, Int>?,
         subText: String? = null
     ): Notification {
@@ -108,9 +115,13 @@ object CampusRunNotifications {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColorized(false)
             .setContentIntent(contentIntent)
             .setDeleteIntent(stopIntent)
+            .addAction(0, "刷新", refreshIntent)
             .addAction(0, "停止监测", stopIntent)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         subText?.let { builder.setSubText(it) }
         progress?.let { (max, value) ->
@@ -124,7 +135,8 @@ object CampusRunNotifications {
         context: Context,
         snapshot: CampusRunSnapshot,
         contentIntent: PendingIntent,
-        stopIntent: PendingIntent
+        stopIntent: PendingIntent,
+        refreshIntent: PendingIntent
     ): Notification {
         val goal = snapshot.goalMeters.coerceAtLeast(1)
         val distance = snapshot.distanceMeters.coerceIn(0, goal)
@@ -133,19 +145,23 @@ object CampusRunNotifications {
             .setSmallIcon(R.drawable.ic_stat_run)
             .setContentTitle("校园跑进行中")
             .setContentText(text)
-            .setSubText(
-                buildString {
-                    snapshot.period?.let { append(it).append(" · ") }
-                    append("已跑 ").append(snapshot.distanceMeters).append(" 米")
-                }
-            )
+            .setSubText(detailText(snapshot))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setColorized(false)
             .setContentIntent(contentIntent)
             .setDeleteIntent(stopIntent)
             .setShortCriticalText("${snapshot.distanceMeters}米")
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, android.R.drawable.ic_menu_rotate),
+                    "刷新",
+                    refreshIntent
+                ).build()
+            )
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
@@ -186,6 +202,20 @@ object CampusRunNotifications {
         snapshot.timeText?.let {
             append(" · ").append(it)
         }
+    }
+
+    /** 副标题里带上最后一次成功刷新的时刻，卡住时一眼能看出来。 */
+    private fun detailText(snapshot: CampusRunSnapshot): String = buildString {
+        snapshot.period?.let { append(it).append(" · ") }
+        append("已跑 ").append(snapshot.distanceMeters).append(" 米")
+        append(" · ").append(clock(snapshot.updatedAt)).append(" 更新")
+    }
+
+    private fun clock(timestamp: Long): String = try {
+        DateTimeFormatter.ofPattern("HH:mm:ss")
+            .format(Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()))
+    } catch (_: Exception) {
+        ""
     }
 
     fun formatCountdown(seconds: Int): String {

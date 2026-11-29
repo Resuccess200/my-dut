@@ -1,11 +1,13 @@
 package com.zhchmmx.idutmaterial
 
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -159,37 +161,6 @@ class CampusRunActivity : ComponentActivity() {
             }
         )
     }
-
-    private fun canPostPromotedNotifications(): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return false
-        return try {
-            getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun openLiveUpdateSettings() {
-        if (Build.VERSION.SDK_INT < 36) return
-        try {
-            startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                }
-            )
-        } catch (_: Throwable) {
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                        data = Uri.parse("package:$packageName")
-                    }
-                )
-            } catch (_: Throwable) {
-                Toast.makeText(this, "请在系统设置里开启通知", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 }
 
 private data class CampusRunUiState(
@@ -250,7 +221,11 @@ private fun CampusRunRoute(
                 }
             }
 
-            if (state.hasSession) {
+            if (state.hasSession && state.monitoring) {
+                item {
+                    BackgroundGuardCard(refreshKey = refreshKey)
+                }
+
                 item {
                     CountdownCard(state.snapshot)
                 }
@@ -602,6 +577,271 @@ private fun RunCountCard(snapshot: CampusRunSnapshot?) {
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun BackgroundGuardCard(refreshKey: Int) {
+    val context = LocalContext.current
+    val batteryIgnored = remember(refreshKey) { isIgnoringBatteryOptimizations(context) }
+    val liveAllowed = remember(refreshKey) { canPostPromotedNotifications(context) }
+    val colorOs = remember { isColorOs() }
+    if (batteryIgnored && liveAllowed) return
+
+    Card(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "让实时活动跟手",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "系统冻结本应用时，灵动岛/实时活动会停在最后一次刷新的时刻。" +
+                    "下面三项每开一项，被冻结的概率都会明显下降。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+
+            GuardRow(
+                done = batteryIgnored,
+                title = "忽略电池优化",
+                subtitle = "让系统不把本应用列入省电限制名单",
+                action = "去开启",
+                onClick = { requestIgnoreBatteryOptimizations(context) }
+            )
+            if (colorOs) {
+                GuardRow(
+                    done = false,
+                    title = "允许自启动",
+                    subtitle = "ColorOS 官方说明：自启动或关联启动任一打开，应用速冻即失效",
+                    action = "去设置",
+                    onClick = { openAutoStartSettings(context) }
+                )
+                GuardRow(
+                    done = false,
+                    title = "耗电管理选「完全允许后台行为」",
+                    subtitle = "这是最后一步；能接受它的用户可以直接一劳永逸",
+                    action = "去设置",
+                    onClick = { openPowerUsageSettings(context) }
+                )
+            } else {
+                GuardRow(
+                    done = false,
+                    title = "系统后台设置",
+                    subtitle = "把本应用设为允许后台运行",
+                    action = "去设置",
+                    onClick = { openAutoStartSettings(context) }
+                )
+            }
+            if (!liveAllowed) {
+                GuardRow(
+                    done = false,
+                    title = "实时活动（Live Updates）",
+                    subtitle = "Android 16 需要单独打开，流体云才会常驻",
+                    action = "去开启",
+                    onClick = { openLiveUpdateSettings(context) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuardRow(
+    done: Boolean,
+    title: String,
+    subtitle: String,
+    action: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (done) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = if (done) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (!done) {
+            TextButton(onClick = onClick) { Text(action) }
+        }
+    }
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean = try {
+    context.getSystemService(PowerManager::class.java)
+        .isIgnoringBatteryOptimizations(context.packageName)
+} catch (_: Throwable) {
+    false
+}
+
+private fun canPostPromotedNotifications(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 36) return true
+    return try {
+        context.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
+    } catch (_: Throwable) {
+        true
+    }
+}
+
+private fun isColorOs(): Boolean {
+    val brand = (Build.BRAND + " " + Build.MANUFACTURER + " " + Build.DISPLAY).lowercase()
+    return brand.contains("oppo") || brand.contains("oplus") ||
+        brand.contains("realme") || brand.contains("oneplus")
+}
+
+private fun requestIgnoreBatteryOptimizations(context: Context) {
+    try {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Throwable) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Throwable) {
+            Toast.makeText(context, "请在系统设置里允许本应用后台运行", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+private fun openLiveUpdateSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < 36) return
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    } catch (_: Throwable) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: Throwable) {
+            Toast.makeText(context, "请在系统设置里开启通知", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/**
+ * ColorOS 的自启动页。官方说明：允许自启动 / 关联启动任一打开，应用速冻就失效，
+ * 这比「完全允许后台行为」轻得多，所以单独给一个入口。
+ */
+private fun openAutoStartSettings(context: Context) {
+    val candidates = listOf(
+        ComponentName(
+            "com.oplus.safecenter",
+            "com.oplus.safecenter.permission.startup.StartupAppListActivity"
+        ),
+        ComponentName(
+            "com.coloros.safecenter",
+            "com.coloros.safecenter.permission.startup.StartupAppListActivity"
+        ),
+        ComponentName(
+            "com.coloros.oppoguardelf",
+            "com.coloros.oppoguardelf.permission.startup.StartupAppListActivity"
+        )
+    )
+    for (component in candidates) {
+        val intent = Intent().apply {
+            this.component = component
+            putExtra("pkg_name", context.packageName)
+            putExtra("packageName", context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (intent.resolveActivity(context.packageManager) == null) continue
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: Throwable) {
+        }
+    }
+    openPowerUsageSettings(context)
+}
+
+/** ColorOS / realme UI 的耗电管理页；不同版本类名不一样，逐个尝试。 */
+private fun openPowerUsageSettings(context: Context) {
+    val candidates = listOf(
+        ComponentName(
+            "com.oplus.battery",
+            "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"
+        ),
+        ComponentName(
+            "com.coloros.oppoguardelf",
+            "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"
+        ),
+        ComponentName(
+            "com.oplus.battery",
+            "com.oplus.battery.fuelgaue.PowerUsageModelActivity"
+        )
+    )
+    for (component in candidates) {
+        val intent = Intent().apply {
+            this.component = component
+            putExtra("pkg_name", context.packageName)
+            putExtra("packageName", context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (intent.resolveActivity(context.packageManager) == null) continue
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: Throwable) {
+        }
+    }
+    try {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Throwable) {
+        Toast.makeText(context, "请到系统设置里调整本应用的后台权限", Toast.LENGTH_SHORT).show()
     }
 }
 

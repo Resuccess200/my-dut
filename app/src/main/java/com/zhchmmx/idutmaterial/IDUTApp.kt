@@ -13,6 +13,11 @@ class IDUTApp : Application() {
         runCatching {
             CookieManager.getInstance().setAcceptCookie(true)
         }
+        // 课表/考试是原生请求，直接读 CookieManager；进程被杀后 WebView 的
+        // Cookie 可能只剩一部分，这里每次启动都按本地保存的 TGT 重新铺一遍。
+        runCatching {
+            com.zhchmmx.idutmaterial.data.AuthManager.injectSession(this)
+        }
         runCatching {
             com.zhchmmx.idutmaterial.notification.MessageNotifications.ensureChannel(this)
             com.zhchmmx.idutmaterial.notification.ReminderNotifications.ensureChannels(this)

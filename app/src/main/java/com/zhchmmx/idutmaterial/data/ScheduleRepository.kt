@@ -753,6 +753,21 @@ object ScheduleRepository {
             if (index > 0) {
                 store[first.substring(0, index).trim()] = first.substring(index + 1).trim()
             }
+            // CAS 的 TGC 是滑动过期的：每次用它换 ST，服务端都会续期并重新下发。
+            // 只存进 jar 的话，续期后的新值会随本次请求结束一起丢掉，
+            // 下次就只能用登录时那一张旧票，过期即失效——这正是「网页登录态
+            // 莫名其妙过期」的第二个原因。这里把新票同步回 CookieManager。
+            if (host == "sso.dlut.edu.cn" &&
+                !raw.contains("Max-Age=0", ignoreCase = true) &&
+                (first.startsWith("CASTGC=") || first.startsWith("TGC="))
+            ) {
+                runCatching {
+                    CookieManager.getInstance().setCookie(
+                        "https://sso.dlut.edu.cn/cas/",
+                        "$first; Path=/cas; Max-Age=1209600"
+                    )
+                }
+            }
         }
     }
 }
