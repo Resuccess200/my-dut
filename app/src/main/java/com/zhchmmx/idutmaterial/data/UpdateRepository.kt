@@ -3,6 +3,8 @@ package com.zhchmmx.idutmaterial.data
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * GitHub Release 更新检查。
@@ -53,20 +55,20 @@ object UpdateRepository {
         val assetUrl: String
     )
 
-    suspend fun check(currentVersion: String): UpdateCheckResult {
+    suspend fun check(currentVersion: String): UpdateCheckResult = withContext(Dispatchers.IO) {
         val latest = try {
             fetchLatest()
         } catch (_: Exception) {
-            return UpdateCheckResult.Failure("检查更新失败，请检查网络后重试。")
+            return@withContext UpdateCheckResult.Failure("检查更新失败，请检查网络后重试。")
         }
 
         if (latest == null) {
-            return UpdateCheckResult.NoUpdate(null)
+            return@withContext UpdateCheckResult.NoUpdate(null)
         }
         if (compareVersions(latest.version, currentVersion) <= 0) {
-            return UpdateCheckResult.NoUpdate(latest.version)
+            return@withContext UpdateCheckResult.NoUpdate(latest.version)
         }
-        return UpdateCheckResult.Available(
+        UpdateCheckResult.Available(
             UpdateInfo(
                 tagName = latest.tagName,
                 version = latest.version,
@@ -186,10 +188,10 @@ object UpdateRepository {
     }
 
     val downloadMirrors = listOf(
+        "https://gh-proxy.org/",
         "https://ghfast.top/",
         "https://gh-proxy.com/",
-        "https://ghproxy.net/",
-        "https://gh-proxy.org/"
+        "https://ghproxy.net/"
     )
 
     fun directFallbackUrl(url: String): String = url
