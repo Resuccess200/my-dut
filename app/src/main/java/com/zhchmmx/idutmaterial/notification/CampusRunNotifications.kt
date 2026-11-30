@@ -140,13 +140,14 @@ object CampusRunNotifications {
     ): Notification {
         val goal = snapshot.goalMeters.coerceAtLeast(1)
         val distance = snapshot.distanceMeters.coerceIn(0, goal)
-        // 展开态：大字是距离，副标题是状态，时刻放进正文；胶囊态仍用 shortCriticalText。
+        // 展开态大字是距离，倒计时由 chronometer 显示；正文在两个字段都写全，
+        // 部分系统版本（ColorOS 灵动岛）只渲染 subText，不读 contentText。
         val text = runningText(snapshot)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_run)
             .setContentTitle("${snapshot.distanceMeters} 米")
             .setContentText(text)
-            .setSubText(detailText(snapshot))
+            .setSubText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
@@ -207,15 +208,10 @@ object CampusRunNotifications {
         }
     }
 
-    /** 实时活动正文：起跑状态 + 早晚操 + 距离进度 + 倒计时。 */
+    /** 实时活动正文：只写起跑状态和早晚操，距离与倒计时已在标题/副标题里。 */
     private fun runningText(snapshot: CampusRunSnapshot): String = buildString {
         append(if (snapshot.isRunning) "校园跑已起跑" else snapshot.statusLabel)
         snapshot.period?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-        append(" · 已跑 ").append(snapshot.distanceMeters).append("/")
-            .append(snapshot.goalMeters.coerceAtLeast(1)).append(" 米")
-        snapshot.countdownSeconds?.let {
-            append(" · 距下一点 ").append(formatCountdown(it))
-        }
     }
 
     /** 实时活动副标题只放早晚操，不再显示「上次更新于」。 */
