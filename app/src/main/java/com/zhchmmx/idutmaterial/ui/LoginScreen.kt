@@ -102,7 +102,8 @@ fun LoginScreen(
                     result.tgtJson,
                     result.verify,
                     result.identity,
-                    result.userId
+                    result.userId,
+                    result.pword
                 )
                 password = ""
                 captchaImage = null

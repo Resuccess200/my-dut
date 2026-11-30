@@ -69,9 +69,23 @@ class ScheduleActivity : ComponentActivity() {
         state = ScheduleUiState.Loading
         selectedWeek = null
         lifecycleScope.launch {
-            AuthManager.injectSession(this@ScheduleActivity)
-            val result = withContext(Dispatchers.IO) {
+            // 先按官方规则检查票据年龄，该换就换，再读课表。
+            withContext(Dispatchers.IO) {
+                com.zhchmmx.idutmaterial.data.SessionRefresher.ensure(this@ScheduleActivity)
+            }
+            var result = withContext(Dispatchers.IO) {
                 ScheduleRepository.load()
+            }
+            // 票据只有 2 小时寿命：失效时先续一次期，成功了再读一次。
+            if (result is ScheduleRepository.Result.NeedLogin) {
+                val renewed = withContext(Dispatchers.IO) {
+                    com.zhchmmx.idutmaterial.data.SessionRefresher.ensure(this@ScheduleActivity, force = true)
+                }
+                if (renewed) {
+                    result = withContext(Dispatchers.IO) {
+                        ScheduleRepository.load()
+                    }
+                }
             }
             state = when (result) {
                 is ScheduleRepository.Result.Ok -> {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.zhchmmx.idutmaterial"
         minSdk = 26
         targetSdk = 34
-        versionCode = 54
-        versionName = "1.7.9"
+        versionCode = 59
+        versionName = "1.7.14"
 
         resourceConfigurations += listOf("zh", "en")
     }

@@ -23,6 +23,8 @@ object AuthManager {
     private const val KEY_NAME = "display_name"
     private const val KEY_STUDENT = "student_number"
     private const val KEY_TGT = "tgt_json"
+    private const val KEY_TGT_AT = "tgt_saved_at"
+    private const val KEY_PWORD = "pword"
     private const val KEY_VERIFY = "verify"
     private const val KEY_IDENTITY = "identity"
     private const val KEY_USER_ID = "user_id"
@@ -96,6 +98,16 @@ object AuthManager {
     fun verify(context: Context): String? =
         prefs(context).getString(KEY_VERIFY, null)?.takeIf { it.isNotBlank() }
 
+    /** 原始 tgtinfo JSON，checkCasService 换票时要原样带上。 */
+    fun tgtJson(context: Context): String? =
+        prefs(context).getString(KEY_TGT, null)?.takeIf { it.isNotBlank() }
+
+    /** 官方登录/换票返回的 pword 令牌；不是密码，用于免密续 CAS 票据。 */
+    fun pword(context: Context): String? =
+        prefs(context).getString(KEY_PWORD, null)?.takeIf { it.isNotBlank() }
+
+    fun tgtSavedAt(context: Context): Long = prefs(context).getLong(KEY_TGT_AT, 0L)
+
     fun identity(context: Context): String? =
         prefs(context).getString(KEY_IDENTITY, null)?.takeIf { it.isNotBlank() }
 
@@ -111,13 +123,16 @@ object AuthManager {
         tgtJson: String?,
         verify: String? = null,
         identity: String? = null,
-        userId: String? = null
+        userId: String? = null,
+        pword: String? = null
     ) {
         prefs(context).edit()
             .putString(KEY_SKEY, skey)
             .putString(KEY_NAME, name)
             .putString(KEY_STUDENT, studentNumber)
             .putString(KEY_TGT, tgtJson)
+            .putString(KEY_PWORD, pword)
+            .putLong(KEY_TGT_AT, if (tgtJson.isNullOrBlank()) 0L else System.currentTimeMillis())
             .putString(KEY_VERIFY, verify)
             .putString(KEY_IDENTITY, identity)
             .putString(KEY_USER_ID, userId)
@@ -173,20 +188,35 @@ object AuthManager {
         manager.flush()
     }
 
-    fun diagnostics(context: Context): String = buildString {
-        appendLine("登录标记: ${prefs(context).getBoolean(KEY_LOGGED, false)}")
-        val key = skey(context)
-        appendLine("skey: ${if (key.isNullOrBlank()) "无" else "已保存(${key.length} 位)"}")
-        appendLine("verify: ${if (verify(context).isNullOrBlank()) "无" else "已保存"}")
-        appendLine("whistlekey Cookie: ${hasWhistleKey()}")
-        appendLine("CAS Cookie: ${hasCasCookie()}")
-        appendLine("账号: ${displayName(context) ?: "-"} / ${studentNumber(context) ?: "-"}")
-        appendLine("--- Cookie 明细 ---")
-        for (url in CAS_PROBE_URLS) {
-            val cookie = CookieManager.getInstance().getCookie(url)
-            appendLine("$url")
-            appendLine("  ${cookie?.take(160) ?: "null"}")
+    /**
+     * 是否该向服务端换一张 CAS 票。
+     *
+     * 官方在打开教务网页前比较「距上次拿到 tgtinfo 的时间」和第一张票的
+     * `expires / 2`：2 小时的票，超过 1 小时就换。这里照同样的规则。
+     */
+    fun casRefreshDue(context: Context): Boolean {
+        val savedAt = tgtSavedAt(context)
+        if (savedAt <= 0L) return true
+        val expires = try {
+            val array = JSONArray(tgtJson(context).orEmpty())
+            array.optJSONObject(0)?.optString("expires")?.toLongOrNull() ?: 28800L
+        } catch (_: Exception) {
+            28800L
         }
+        val ageSeconds = (System.currentTimeMillis() - savedAt) / 1000L
+        return ageSeconds > expires / 2
+    }
+
+    /** 换票成功后覆盖本地票据；pword 为空时保留旧令牌。 */
+    fun updateCasSession(context: Context, tgtJson: String, pword: String?) {
+        prefs(context).edit()
+            .putString(KEY_TGT, tgtJson)
+            .putLong(KEY_TGT_AT, System.currentTimeMillis())
+            .apply()
+        if (!pword.isNullOrBlank()) {
+            prefs(context).edit().putString(KEY_PWORD, pword).apply()
+        }
+        injectSession(context)
     }
 
     fun clear(context: Context, onDone: () -> Unit) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.SchoolAppRepository
+import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.data.SportsPlatform
 import com.zhchmmx.idutmaterial.ui.GradeScreen
 import com.zhchmmx.idutmaterial.ui.GradeUiState
@@ -23,7 +24,10 @@ import com.zhchmmx.idutmaterial.web.AcademicKind
 import com.zhchmmx.idutmaterial.web.AcademicLoadResult
 import com.zhchmmx.idutmaterial.web.AcademicWebReader
 import com.zhchmmx.idutmaterial.web.WebActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -35,6 +39,7 @@ class GradeActivity : ComponentActivity() {
     private var state by mutableStateOf<GradeUiState>(GradeUiState.Loading)
     private var reader: AcademicWebReader? = null
     private var resumedOnce = false
+    private var autoRetried = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,27 +74,53 @@ class GradeActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        loadJob?.cancel()
         reader?.cancel()
         reader = null
         super.onDestroy()
     }
 
+    private var loadJob: Job? = null
+
     private fun load() {
+        loadJob?.cancel()
         reader?.cancel()
         reader = null
+        autoRetried = false
         state = GradeUiState.Loading
-        reader = AcademicWebReader(
-            activity = this,
-            kind = AcademicKind.GRADE,
+        loadJob = lifecycleScope.launch {
+            // 先按官方规则检查票据年龄，该换就换。
+            withContext(Dispatchers.IO) { SessionRefresher.ensure(this@GradeActivity) }
+            if (isFinishing || isDestroyed) return@launch
+            reader = AcademicWebReader(
+                activity = this@GradeActivity,
+                kind = AcademicKind.GRADE,
             onResult = { result ->
                 reader = null
                 state = when (result) {
                     is AcademicLoadResult.Grade -> GradeUiState.Content(result.data)
-                    is AcademicLoadResult.NeedLogin -> GradeUiState.Failure(
-                        title = "需要重新登录",
-                        detail = result.message,
-                        needLogin = true
-                    )
+                    is AcademicLoadResult.NeedLogin -> {
+                        // 票据过期时先续一次期，成功就不打扰用户。
+                        if (!autoRetried) {
+                            autoRetried = true
+                            lifecycleScope.launch {
+                                val renewed = withContext(Dispatchers.IO) {
+                                    SessionRefresher.ensure(this@GradeActivity, force = true)
+                                }
+                                if (renewed) load()
+                                else state = GradeUiState.Failure(
+                                    title = "需要重新登录",
+                                    detail = result.message,
+                                    needLogin = true
+                                )
+                            }
+                        }
+                        GradeUiState.Failure(
+                            title = "正在恢复登录态…",
+                            detail = "正在重新连接教务系统",
+                            needLogin = false
+                        )
+                    }
                     is AcademicLoadResult.Error -> {
                         openOfficialGrade(auto = true, message = result.message)
                         GradeUiState.Loading
@@ -101,7 +132,8 @@ class GradeActivity : ComponentActivity() {
                     )
                 }
             }
-        ).also { it.start() }
+            ).also { it.start() }
+        }
     }
 
     /**

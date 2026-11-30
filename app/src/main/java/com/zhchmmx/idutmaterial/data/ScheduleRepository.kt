@@ -98,6 +98,25 @@ object ScheduleRepository {
         data class Error(val message: String, val debug: String) : Result()
     }
 
+    /**
+     * 只做一次「访问教务页 → CAS 换票」的往返，不解析任何内容。
+     *
+     * CAS 的 TGC 是滑动过期的：每次拿它换 ST 都会刷新寿命。用户几天不打开
+     * App 就没人去换票，TGT 到期后课表和考试一起失效——这是「登录着却读不到」
+     * 绕不开服务端有效期的那部分。由后台保活任务定期调用这里把寿命续上。
+     */
+    fun touchSession(): Boolean = runCatching {
+        val jar = CookieJar()
+        // 关键：必须主动打 ucas-sso，而不是先访问课表页。jxgl 自己的会话
+        // 没死时，访问课表页根本不会经过 CAS，CASTGC 也就不会续期；等 jxgl
+        // 会话也过期时，票据早已作废——这正是「后台保活看着在跑，课表还是掉」的原因。
+        var page = request("$CTX/ucas-sso/login", jar = jar)
+        if (isLoginPage(page)) return@runCatching false
+        // 再回课表页确认业务会话确实可用。
+        page = request(TABLE_PAGE, jar = jar)
+        !isLoginPage(page) && page.code < 400
+    }.getOrDefault(false)
+
     fun load(): Result {
         return try {
             val jar = CookieJar()

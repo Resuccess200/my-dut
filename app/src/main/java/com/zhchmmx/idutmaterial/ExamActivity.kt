@@ -12,8 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.ModuleCatalog
+import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.ui.ExamScreen
 import com.zhchmmx.idutmaterial.ui.ExamUiState
 import com.zhchmmx.idutmaterial.ui.theme.IdutTheme
@@ -30,6 +36,7 @@ class ExamActivity : ComponentActivity() {
     private var state by mutableStateOf<ExamUiState>(ExamUiState.Loading)
     private var reader: AcademicWebReader? = null
     private var resumedOnce = false
+    private var autoRetried = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,18 +77,27 @@ class ExamActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        loadJob?.cancel()
         reader?.cancel()
         reader = null
         super.onDestroy()
     }
 
+    private var loadJob: Job? = null
+
     private fun load() {
+        loadJob?.cancel()
         reader?.cancel()
         reader = null
+        autoRetried = false
         state = ExamUiState.Loading
-        reader = AcademicWebReader(
-            activity = this,
-            kind = AcademicKind.EXAM,
+        loadJob = lifecycleScope.launch {
+            // 先按官方规则检查票据年龄，该换就换。
+            withContext(Dispatchers.IO) { SessionRefresher.ensure(this@ExamActivity) }
+            if (isFinishing || isDestroyed) return@launch
+            reader = AcademicWebReader(
+                activity = this@ExamActivity,
+                kind = AcademicKind.EXAM,
             onResult = { result ->
                 reader = null
                 state = when (result) {
@@ -90,11 +106,28 @@ class ExamActivity : ComponentActivity() {
                             .updateExam(this@ExamActivity, result.data)
                         ExamUiState.Content(result.data)
                     }
-                    is AcademicLoadResult.NeedLogin -> ExamUiState.Failure(
-                        title = "需要重新登录",
-                        detail = result.message,
-                        needLogin = true
-                    )
+                    is AcademicLoadResult.NeedLogin -> {
+                        // 票据过期时先续一次期，成功就不打扰用户。
+                        if (!autoRetried) {
+                            autoRetried = true
+                            lifecycleScope.launch {
+                                val renewed = withContext(Dispatchers.IO) {
+                                    SessionRefresher.ensure(this@ExamActivity, force = true)
+                                }
+                                if (renewed) load()
+                                else state = ExamUiState.Failure(
+                                    title = "需要重新登录",
+                                    detail = result.message,
+                                    needLogin = true
+                                )
+                            }
+                        }
+                        ExamUiState.Failure(
+                            title = "正在恢复登录态…",
+                            detail = "正在重新连接教务系统",
+                            needLogin = false
+                        )
+                    }
                     is AcademicLoadResult.Error -> ExamUiState.Failure(
                         title = "考试安排读取失败",
                         detail = result.message,
@@ -107,6 +140,7 @@ class ExamActivity : ComponentActivity() {
                     )
                 }
             }
-        ).also { it.start() }
+                ).also { it.start() }
+        }
     }
 }

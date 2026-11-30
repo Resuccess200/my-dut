@@ -70,7 +70,8 @@ object WhistleAuth {
         val tgtJson: String?,
         val verify: String?,
         val identity: String?,
-        val userId: String?
+        val userId: String?,
+        val pword: String?
     )
 
     class LoginException(message: String) : Exception(message)
@@ -237,7 +238,10 @@ object WhistleAuth {
             tgtJson = data.optJSONArray("tgtinfo")?.toString(),
             verify = verify,
             identity = info.optString("identity").takeIf { it.isNotBlank() },
-            userId = info.optString("user_id").takeIf { it.isNotBlank() }
+            userId = info.optString("user_id").takeIf { it.isNotBlank() },
+            // 官方 checkCasService 换票用的令牌，登录时随 tgtinfo 一起下发。
+            pword = data.optString("pword").takeIf { it.isNotBlank() }
+                ?: info.optString("pword").takeIf { it.isNotBlank() }
         )
     }
 }
