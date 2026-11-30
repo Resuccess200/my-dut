@@ -127,24 +127,33 @@ object Diagnostics {
     }
 }
 
-/** 右下角的「复制诊断」浮动按钮，由 Application 在每个 Activity 创建时挂上。 */
+/** 右下角的「复制诊断」按钮，由 Application 在每个 Activity 创建/恢复时挂上。 */
 object DebugOverlay {
 
+    private const val TAG_VIEW = "idut_diag_button"
     private val SKIP = listOf("PortraitCaptureActivity")
 
     fun attach(activity: Activity) {
         if (!Diagnostics.enabled(activity)) return
         val name = activity.javaClass.simpleName
         if (name in SKIP || name.contains("Scan") || name.contains("Camera")) return
+        val root = activity.window?.decorView as? android.view.ViewGroup ?: return
+        if (root.findViewWithTag<View>(TAG_VIEW) != null) return
+
         val density = activity.resources.displayMetrics.density
-        val margin = (16 * density).toInt()
-        val button = FloatingActionButton(activity).apply {
-            setSize(FloatingActionButton.SIZE_MINI)
-            alpha = 0.85f
-            compatElevation = 0f
-            setColorFilter(Color.WHITE)
-            setImageResource(com.zhchmmx.idutmaterial.R.drawable.ic_diag_copy)
-            contentDescription = "复制诊断信息"
+        val button = android.widget.TextView(activity).apply {
+            tag = TAG_VIEW
+            text = "诊断"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24 * density
+                setColor(Color.parseColor("#1565C0"))
+            }
+            elevation = 8 * density
+            alpha = 1f
             setOnClickListener {
                 val text = Diagnostics.snapshot(activity, activity)
                 activity.getSystemService(ClipboardManager::class.java)
@@ -152,11 +161,13 @@ object DebugOverlay {
                 Toast.makeText(activity, "诊断信息已复制", Toast.LENGTH_SHORT).show()
             }
         }
-        val lp = FrameLayout.LayoutParams((density * 40).toInt(), (density * 40).toInt()).apply {
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            (44 * density).toInt()
+        ).apply {
             gravity = Gravity.BOTTOM or Gravity.END
-            setMargins(margin, margin, margin, margin + (72 * density).toInt())
+            setMargins(0, 0, (16 * density).toInt(), (96 * density).toInt())
         }
-        activity.addContentView(button, lp)
-        button.visibility = View.VISIBLE
+        root.addView(button, lp)
     }
 }

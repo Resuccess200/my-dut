@@ -207,12 +207,15 @@ object CampusRunNotifications {
         }
     }
 
+    /** 实时活动正文：起跑状态 + 早晚操 + 距离进度 + 倒计时。 */
     private fun runningText(snapshot: CampusRunSnapshot): String = buildString {
-        append("校园跑进行中")
+        append(if (snapshot.isRunning) "校园跑已起跑" else snapshot.statusLabel)
+        snapshot.period?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+        append(" · 已跑 ").append(snapshot.distanceMeters).append("/")
+            .append(snapshot.goalMeters.coerceAtLeast(1)).append(" 米")
         snapshot.countdownSeconds?.let {
             append(" · 距下一点 ").append(formatCountdown(it))
         }
-        append(" · ").append(clock(snapshot.updatedAt))
     }
 
     /** 实时活动副标题只放早晚操，不再显示「上次更新于」。 */

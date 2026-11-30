@@ -38,6 +38,7 @@ class IDUTApp : Application() {
         // 从后台切回来时同样续一次，10 分钟内不重复请求。
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                runCatching { DebugOverlay.attach(activity) }
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastSessionRefresh < 10 * 60 * 1000L) return
                 lastSessionRefresh = now
