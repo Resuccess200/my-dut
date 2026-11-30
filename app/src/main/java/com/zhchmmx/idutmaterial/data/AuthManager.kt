@@ -28,6 +28,9 @@ object AuthManager {
     private const val KEY_VERIFY = "verify"
     private const val KEY_IDENTITY = "identity"
     private const val KEY_USER_ID = "user_id"
+    private const val KEY_SKEY_AT = "skey_saved_at"
+    private const val KEY_SKEY_EXPIRES = "skey_expires_hours"
+    private const val KEY_SKEY_STATUS = "skey_refresh_status"
 
     /**
      * CASTGC 的 Path 通常是 /cas，只查 https://sso.dlut.edu.cn 根路径是拿不到的，
@@ -85,6 +88,45 @@ object AuthManager {
 
     fun skey(context: Context): String? = prefs(context).getString(KEY_SKEY, null)
 
+    fun skeySavedAt(context: Context): Long = prefs(context).getLong(KEY_SKEY_AT, 0L)
+
+    /** 登录/续期响应里的 expires_skey，单位小时；缺失按官方默认 7 小时。 */
+    fun skeyExpiresHours(context: Context): Int =
+        prefs(context).getString(KEY_SKEY_EXPIRES, null)?.toIntOrNull()?.takeIf { it > 0 } ?: 7
+
+    fun skeyRefreshStatus(context: Context): String =
+        prefs(context).getString(KEY_SKEY_STATUS, null) ?: "尚未续期过"
+
+    /**
+     * 是否该向服务端换一个 skey。
+     *
+     * 官方 e.p()：距上次拿到 skey 超过 expires_skey / 2 就调 getSkeyInfo。
+     * 老版本没记时间，按官方 SKeyInfo 为空的处理：需要换一次。
+     */
+    fun skeyRefreshDue(context: Context): Boolean {
+        if (skey(context).isNullOrBlank()) return false
+        val savedAt = skeySavedAt(context)
+        if (savedAt <= 0L) return true
+        val halfLife = skeyExpiresHours(context) * 3600_000L / 2
+        return System.currentTimeMillis() - savedAt >= halfLife
+    }
+
+    /** getSkeyInfo 成功后写入新 skey，并立刻重铺 Cookie。 */
+    fun updateSkey(context: Context, skey: String, expiresHours: Int?) {
+        prefs(context).edit()
+            .putString(KEY_SKEY, skey)
+            .putLong(KEY_SKEY_AT, System.currentTimeMillis())
+            .apply()
+        if (expiresHours != null && expiresHours > 0) {
+            prefs(context).edit().putString(KEY_SKEY_EXPIRES, expiresHours.toString()).apply()
+        }
+        injectSession(context)
+    }
+
+    fun markSkeyStatus(context: Context, status: String) {
+        prefs(context).edit().putString(KEY_SKEY_STATUS, status).apply()
+    }
+
     fun displayName(context: Context): String? =
         prefs(context).getString(KEY_NAME, null)?.takeIf { it.isNotBlank() }
 
@@ -124,10 +166,17 @@ object AuthManager {
         verify: String? = null,
         identity: String? = null,
         userId: String? = null,
-        pword: String? = null
+        pword: String? = null,
+        skeyExpiresHours: Int? = null
     ) {
         prefs(context).edit()
             .putString(KEY_SKEY, skey)
+            .putLong(KEY_SKEY_AT, System.currentTimeMillis())
+            .putString(
+                KEY_SKEY_EXPIRES,
+                skeyExpiresHours?.takeIf { it > 0 }?.toString() ?: "7"
+            )
+            .putString(KEY_SKEY_STATUS, "登录时下发")
             .putString(KEY_NAME, name)
             .putString(KEY_STUDENT, studentNumber)
             .putString(KEY_TGT, tgtJson)
@@ -172,13 +221,18 @@ object AuthManager {
                     if (name.isBlank() || value.isBlank()) continue
                     var domain = item.optString("domain")
                     if (domain.isBlank()) domain = ".dlut.edu.cn"
-                    val path = item.optString("path").ifBlank { "/" }
                     val host = domain.removePrefix(".")
                     // 裸域 dlut.edu.cn 不一定能作为 Cookie URL，用 sso 主机承载上级域 Cookie
                     val cookieHost = if (host == "dlut.edu.cn") "sso.dlut.edu.cn" else host
+                    clearTgtCookie(manager, name, cookieHost, domain)
+                    // 官方 InnerBrowser.synCookies：只写 name=value; Max-Age=expires/2，
+                    // 不写 Path，半有效期后自动消失，不会有旧票残留。
+                    var maxAge = 7200
+                    item.optString("expires").trim().toLongOrNull()?.let { maxAge = (it / 2).toInt() }
+                    val domainAttr = if (domain.startsWith(".")) "; Domain=$domain" else ""
                     manager.setCookie(
                         "https://$cookieHost/",
-                        "$name=$value; Domain=$domain; Path=$path; Max-Age=1209600"
+                        "$name=$value$domainAttr; Path=/; Max-Age=$maxAge"
                     )
                 }
             } catch (_: Exception) {
@@ -186,6 +240,28 @@ object AuthManager {
             }
         }
         manager.flush()
+    }
+
+    /**
+     * 清掉同名旧票。Android WebView 对「同名、不同 Domain / Path」的 Cookie 不会覆盖，
+     * 历史版本写过的 host-only、上级域、/cas 路径的旧票会和新的同时存在，
+     * 一起发给 CAS 时服务端取到旧票就把人弹回登录页。
+     */
+    private fun clearTgtCookie(manager: CookieManager, name: String, host: String, domain: String) {
+        val domains = listOf("", "Domain=.dlut.edu.cn", "Domain=dlut.edu.cn", "Domain=$domain")
+            .distinct()
+        for (attr in domains) {
+            for (path in listOf("/", "/cas", "/cas/")) {
+                manager.setCookie("https://$host/", "$name=;$attr; Path=$path; Max-Age=0")
+            }
+        }
+        // 上级域变体也可能落在其它主机下，按官方 whistlekey 的那组主机再清一遍。
+        for (other in WHISTLE_HOSTS) {
+            if (other == host) continue
+            for (attr in listOf("", "Domain=.dlut.edu.cn")) {
+                manager.setCookie("https://$other/", "$name=;$attr; Path=/; Max-Age=0")
+            }
+        }
     }
 
     /**
@@ -197,6 +273,8 @@ object AuthManager {
     fun casRefreshDue(context: Context): Boolean {
         val savedAt = tgtSavedAt(context)
         if (savedAt <= 0L) return true
+        // 官方把 TGT Cookie 的 Max-Age 写成 expires/2，到期即消失；Cookie 没了就必须换票。
+        if (!hasCasCookie()) return true
         val expires = try {
             val array = JSONArray(tgtJson(context).orEmpty())
             array.optJSONObject(0)?.optString("expires")?.toLongOrNull() ?: 28800L

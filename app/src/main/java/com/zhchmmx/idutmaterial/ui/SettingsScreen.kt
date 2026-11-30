@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Message
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.zhchmmx.idutmaterial.data.AppSettings
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.MessageRepository
 import com.zhchmmx.idutmaterial.data.NetworkRepository
 import com.zhchmmx.idutmaterial.notification.ReminderScheduler
@@ -72,6 +74,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var messageNotify by remember { mutableStateOf(AppSettings.isMessageNotifyEnabled(context)) }
     var messageBackground by remember { mutableStateOf(AppSettings.isMessageBackgroundEnabled(context)) }
     var campusRun by remember { mutableStateOf(AppSettings.isCampusRunMonitoringEnabled(context)) }
+    var debugMode by remember { mutableStateOf(Diagnostics.enabled(context)) }
     val notificationsAllowed = remember(context) {
         hasNotificationPermission(context)
     }
@@ -287,6 +290,34 @@ fun SettingsScreen(onBack: () -> Unit) {
                             }
                         )
                     }
+                }
+            }
+            item {
+                Text(
+                    "开发者",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ToggleRow(
+                        icon = Icons.Outlined.BugReport,
+                        title = "调试模式",
+                        subtitle = "打开后每个页面右下角出现「复制诊断」按钮，重新进入页面生效",
+                        checked = debugMode,
+                        onCheckedChange = { enabled ->
+                            debugMode = enabled
+                            Diagnostics.setEnabled(context, enabled)
+                        }
+                    )
                 }
             }
 

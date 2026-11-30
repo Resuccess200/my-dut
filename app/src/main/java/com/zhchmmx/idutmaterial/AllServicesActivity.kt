@@ -15,16 +15,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.Diagnosable
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.HomeShortcutStore
 import com.zhchmmx.idutmaterial.data.OfficialAppEntry
 import com.zhchmmx.idutmaterial.data.OfficialAppRepository
 import com.zhchmmx.idutmaterial.data.OfficialAppResult
 import com.zhchmmx.idutmaterial.data.OfficialServiceStore
+import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.data.SportsPlatform
 import com.zhchmmx.idutmaterial.ui.AllServicesScreen
 import com.zhchmmx.idutmaterial.ui.AllServicesUiState
 import com.zhchmmx.idutmaterial.ui.theme.IdutTheme
 import kotlinx.coroutines.launch
+import android.net.Uri
 
 /**
  * 独立于 ModuleCatalog 的“全部服务”页。
@@ -32,7 +36,7 @@ import kotlinx.coroutines.launch
  * 这里只负责展示学校服务端下发的原始列表；不做去重、不排序、
  * 不把条目映射到本地原生模块。点击后统一走 WebActivity。
  */
-class AllServicesActivity : ComponentActivity() {
+class AllServicesActivity : ComponentActivity(), Diagnosable {
 
     private var state by mutableStateOf<AllServicesUiState>(AllServicesUiState.Loading)
     private var addedIds by mutableStateOf<Set<String>>(emptySet())
@@ -79,6 +83,8 @@ class AllServicesActivity : ComponentActivity() {
     private fun load(force: Boolean = false) {
         state = AllServicesUiState.Loading
         lifecycleScope.launch {
+            // 列表和点开的服务都靠 whistlekey 鉴权，先按官方规则把 skey 续新。
+            SessionRefresher.ensureSkey(this@AllServicesActivity)
             AuthManager.injectSession(this@AllServicesActivity)
             state = when (val result = OfficialAppRepository.load(this@AllServicesActivity, force)) {
                 is OfficialAppResult.Ok -> AllServicesUiState.Content(
@@ -135,6 +141,15 @@ class AllServicesActivity : ComponentActivity() {
         ).show()
     }
 
+    override fun diagBlock(): String = buildString {
+        appendLine("列表来源：" + when (val st = state) {
+            is AllServicesUiState.Content -> if (st.fromCache) "缓存" else "刚拉取"
+            is AllServicesUiState.Failure -> "失败：${st.message}"
+            else -> "加载中"
+        })
+        append("最近打开：${Diagnostics.lastEntry(this@AllServicesActivity) ?: "无"}")
+    }
+
     private fun openEntry(entry: OfficialAppEntry) {
         val raw = entry.url.trim()
         if (!raw.startsWith("http")) {
@@ -152,6 +167,7 @@ class AllServicesActivity : ComponentActivity() {
             type = entry.type,
             verify = AuthManager.verify(this)
         )
+        Diagnostics.recordEntry(this, entry.name, entry.type, url, entry.openWith)
         // 官方 InnerBrowser 会给所有 WebView 加 weishao 标记；
         // 这里也统一加上，避免轻应用把当前客户端当成普通浏览器。
         openWeb(

@@ -85,7 +85,7 @@ object CampusRunNotifications {
             standard(
                 context = context,
                 title = "校园跑进行中",
-                text = runningText(snapshot),
+                text = standardRunningText(snapshot),
                 contentIntent = contentIntent,
                 stopIntent = stopIntent,
                 refreshIntent = refreshIntent,
@@ -140,10 +140,11 @@ object CampusRunNotifications {
     ): Notification {
         val goal = snapshot.goalMeters.coerceAtLeast(1)
         val distance = snapshot.distanceMeters.coerceIn(0, goal)
+        // 展开态：大字是距离，副标题是状态，时刻放进正文；胶囊态仍用 shortCriticalText。
         val text = runningText(snapshot)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_run)
-            .setContentTitle("校园跑进行中")
+            .setContentTitle("${snapshot.distanceMeters} 米")
             .setContentText(text)
             .setSubText(detailText(snapshot))
             .setOngoing(true)
@@ -194,7 +195,9 @@ object CampusRunNotifications {
         return builder.build()
     }
 
-    private fun runningText(snapshot: CampusRunSnapshot): String = buildString {
+    /** 实时活动正文：状态 + 倒计时 + 当前时刻。 */
+    /** 普通通知（Android 15 及以下）：标题是状态，正文带距离与倒计时。 */
+    private fun standardRunningText(snapshot: CampusRunSnapshot): String = buildString {
         append("已跑 ").append(snapshot.distanceMeters).append(" 米")
         snapshot.countdownSeconds?.let {
             append(" · 距下一点 ").append(formatCountdown(it))
@@ -204,11 +207,17 @@ object CampusRunNotifications {
         }
     }
 
-    /** 副标题里带上最后一次成功刷新的时刻，卡住时一眼能看出来。 */
+    private fun runningText(snapshot: CampusRunSnapshot): String = buildString {
+        append("校园跑进行中")
+        snapshot.countdownSeconds?.let {
+            append(" · 距下一点 ").append(formatCountdown(it))
+        }
+        append(" · ").append(clock(snapshot.updatedAt))
+    }
+
+    /** 实时活动副标题只放早晚操，不再显示「上次更新于」。 */
     private fun detailText(snapshot: CampusRunSnapshot): String = buildString {
-        snapshot.period?.let { append(it).append(" · ") }
-        append("已跑 ").append(snapshot.distanceMeters).append(" 米")
-        append(" · ").append(clock(snapshot.updatedAt)).append(" 更新")
+        snapshot.period?.let { append(it) }
     }
 
     private fun clock(timestamp: Long): String = try {

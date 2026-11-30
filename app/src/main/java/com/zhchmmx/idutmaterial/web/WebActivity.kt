@@ -42,6 +42,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.appbar.MaterialToolbar
@@ -52,13 +55,20 @@ import com.google.android.material.button.MaterialButton
 import com.zhchmmx.idutmaterial.R
 import com.zhchmmx.idutmaterial.VirtualCardActivity
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.Diagnosable
+import com.zhchmmx.idutmaterial.data.Diagnostics
+import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.WhistleHttp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
-class WebActivity : ComponentActivity() {
+class WebActivity : ComponentActivity(), Diagnosable {
+
+    private var diagLastError = "无"
+    private var diagExternal = "无"
+    private var diagLoads = 0
 
     companion object {
         const val EXTRA_URL = "extra_url"
@@ -249,9 +259,17 @@ class WebActivity : ComponentActivity() {
         }
         setContentView(container)
 
-        AuthManager.injectSession(this)
-        configureWebView(startUrl)
         setupBackHandling()
+        // 官方 InnerBrowser.loadPage：等 CAS 换票和 skey 续期都回来再加载首屏，
+        // 避免 WebView 拿着已被换掉的旧票去 CAS。最多等 3 秒，网络慢也不卡页面。
+        lifecycleScope.launch {
+            withTimeoutOrNull(3_000) {
+                runCatching { SessionRefresher.ensure(this@WebActivity) }
+                runCatching { SessionRefresher.ensureSkey(this@WebActivity) }
+            }
+            AuthManager.injectSession(this@WebActivity)
+            configureWebView(startUrl)
+        }
 
         if (desktopMode) {
             Toast.makeText(this, "这是电脑版页面，建议点右上角横屏后双指放大", Toast.LENGTH_LONG).show()
@@ -356,6 +374,7 @@ class WebActivity : ComponentActivity() {
                     AuthManager.markLoggedIn(this@WebActivity)
                 }
                 if (url != null && url != "about:blank") {
+                    diagLoads += 1
                     hideError()
                 }
             }
@@ -378,6 +397,8 @@ class WebActivity : ComponentActivity() {
                 error: WebResourceError
             ) {
                 if (!request.isForMainFrame) return
+                diagLastError = "网络错误 ${error.errorCode} ${Diagnostics.safeUrl(request.url.toString())}"
+                Diagnostics.log(this@WebActivity, "网页打不开 ${error.errorCode} ${request.url.host}")
                 showError("网页打不开，请检查网络后重试。")
             }
 
@@ -388,6 +409,8 @@ class WebActivity : ComponentActivity() {
             ) {
                 if (!request.isForMainFrame) return
                 val code = response.statusCode
+                diagLastError = "HTTP $code ${Diagnostics.safeUrl(request.url.toString())}"
+                Diagnostics.log(this@WebActivity, "HTTP $code ${request.url.host}${request.url.path}")
                 if (code == 404 && request.url.host?.contains("jxgl") == true && !jxglFallbackDone) {
                     // 教务系统的深链接版本可能变化，404 时退回系统首页，避免白屏
                     jxglFallbackDone = true
@@ -882,15 +905,9 @@ class WebActivity : ComponentActivity() {
 
     private fun handleUrl(uri: Uri): Boolean {
         return when (uri.scheme?.lowercase()) {
-            "http", "https" -> {
-                val host = uri.host ?: ""
-                if (host.endsWith("dlut.edu.cn") || isWeChatPaymentHost(host)) {
-                    false
-                } else {
-                    openExternally(uri)
-                    true
-                }
-            }
+            // 官方 InnerBrowser：http / https / ftp 全部留在内置浏览器，
+            // 否则 CAS 回跳到非学校域名时会带着票被丢到外部浏览器，外部没有登录态。
+            "http", "https", "ftp" -> false
 
             "intent" -> {
                 try {
@@ -938,7 +955,18 @@ class WebActivity : ComponentActivity() {
             lower.endsWith(".tenpay.com")
     }
 
+    override fun diagBlock(): String = buildString {
+        appendLine("当前地址：${Diagnostics.safeUrl(webView.url)}")
+        appendLine("起始地址：${Diagnostics.safeUrl(intent.getStringExtra(EXTRA_URL))}")
+        appendLine("页面跳转次数：$diagLoads")
+        appendLine("最近错误：$diagLastError")
+        appendLine("外跳：$diagExternal")
+        append("模式：${if (weishaoMode) "weishao" else "普通"}${if (desktopMode) " 桌面UA" else ""}")
+    }
+
     private fun openExternally(uri: Uri) {
+        diagExternal = "${uri.scheme}://${uri.host}"
+        Diagnostics.log(this, "外跳 $diagExternal")
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (e: ActivityNotFoundException) {

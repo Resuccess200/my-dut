@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.webkit.CookieManager
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.DebugOverlay
 import com.zhchmmx.idutmaterial.data.SessionRefresher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,9 +44,12 @@ class IDUTApp : Application() {
                 io.launch {
                     runCatching { SessionRefresher.ensure(this@IDUTApp) }
                 }
+                io.launch { runCatching { SessionRefresher.ensureSkey(this@IDUTApp) } }
             }
 
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                runCatching { DebugOverlay.attach(activity) }
+            }
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) = Unit

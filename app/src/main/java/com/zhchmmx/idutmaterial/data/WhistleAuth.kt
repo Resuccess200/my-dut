@@ -71,7 +71,9 @@ object WhistleAuth {
         val verify: String?,
         val identity: String?,
         val userId: String?,
-        val pword: String?
+        val pword: String?,
+        /** 登录响应 expires_skey，单位小时。 */
+        val skeyExpiresHours: Int?
     )
 
     class LoginException(message: String) : Exception(message)
@@ -241,7 +243,9 @@ object WhistleAuth {
             userId = info.optString("user_id").takeIf { it.isNotBlank() },
             // 官方 checkCasService 换票用的令牌，登录时随 tgtinfo 一起下发。
             pword = data.optString("pword").takeIf { it.isNotBlank() }
-                ?: info.optString("pword").takeIf { it.isNotBlank() }
+                ?: info.optString("pword").takeIf { it.isNotBlank() },
+            skeyExpiresHours = data.optString("expires_skey").trim().toIntOrNull()
+                ?: info.optString("expires_skey").trim().toIntOrNull()
         )
     }
 }

@@ -658,6 +658,13 @@ private fun BackgroundGuardCard(refreshKey: Int) {
                     onClick = { openLiveUpdateSettings(context) }
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "必须完全允许本应用的后台行为，灵动岛 / 实时活动里的跑步状态才能在后台自动刷新；" +
+                    "也可以手动点击刷新按钮进行手动刷新。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

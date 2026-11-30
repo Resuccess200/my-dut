@@ -30,6 +30,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.zhchmmx.idutmaterial.R
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.Diagnosable
+import com.zhchmmx.idutmaterial.data.Diagnostics
+import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.SchoolAppEntry
 import com.zhchmmx.idutmaterial.data.SchoolAppRepository
@@ -47,7 +50,20 @@ import org.json.JSONTokener
  * 3. 登录模式会从平台 localStorage 读取 tokenMobile/userid 并保存，
  *    供原生校园跑模块轮询。
  */
-class SportsWebActivity : ComponentActivity() {
+class SportsWebActivity : ComponentActivity(), Diagnosable {
+
+    override fun diagBlock(): String = buildString {
+        appendLine("模式：${if (webVpnMode) "WebVPN" else "直连"}")
+        appendLine("当前地址：${Diagnostics.safeUrl(webView.url)}}")
+        appendLine("目标：${Diagnostics.safeUrl(officialUrl)}  type=${officialType ?: "无"}")
+        appendLine("WebVPN ticket 长度：${
+            CookieManager.getInstance().getCookie(SportsPlatform.WEBVPN_ORIGIN).orEmpty()
+                .split(';').firstOrNull { it.trim().startsWith("wengine_vpn_ticket=") }
+                ?.substringAfter('=')?.trim()?.length ?: 0
+        }")
+        appendLine("targetLoaded=$targetLoaded targetRequested=$targetRequested authAttempts=$webVpnAuthAttempts authFailed=$webVpnAuthFailed")
+        append("状态文案：${statusText.text}")
+    }
 
     companion object {
         const val EXTRA_MODE = "extra_mode"
@@ -457,6 +473,7 @@ class SportsWebActivity : ComponentActivity() {
      */
     private fun resolveOfficialApp() {
         lifecycleScope.launch {
+            SessionRefresher.ensureSkey(this@SportsWebActivity)
             val app = withTimeoutOrNull(25_000) {
                 SchoolAppRepository.resolve(this@SportsWebActivity, force = true)
             } ?: return@launch
@@ -1104,6 +1121,7 @@ class SportsWebActivity : ComponentActivity() {
     }
 
     private fun showStatus(message: String) {
+        if (statusText.text != message) Diagnostics.log(this, "体质测评：$message")
         statusText.text = message
         statusText.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
         progressBar.visibility = View.GONE

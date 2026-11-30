@@ -31,8 +31,43 @@ object SessionRefresher {
             if (!force && !AuthManager.casRefreshDue(context)) return@withContext true
             if (refreshCas(context)) return@withContext true
             // 换票失败时，旧票可能还在服务端活着，最后试一次真实业务请求。
+            Diagnostics.log(context, "换票失败，回退真实请求")
             ScheduleRepository.touchSession()
         }
+    }
+
+    /**
+     * 按官方 e.p() 的规则续 skey：距上次拿到 skey 超过 expires_skey / 2 就调
+     * `m=statistics&a=getSkeyInfo`。whistlekey Cookie 由 skey 写成，skey 一旦被服务端
+     * 判过期，websso / lightapp 类服务都会跳登录页。失败时保留旧 skey。
+     */
+    suspend fun ensureSkey(context: Context) = withContext(Dispatchers.IO) {
+        if (!AuthManager.skeyRefreshDue(context)) return@withContext
+        val params = linkedMapOf("m" to "statistics", "a" to "getSkeyInfo")
+        WhistleHttp.commonParams(context).forEach { (key, value) ->
+            if (!params.containsKey(key)) params[key] = value
+        }
+        val response = WhistleHttp.call(context, WhistleHttp.BASE, params)
+        val root = runCatching { JSONObject(response.body) }.getOrNull()
+        val data = root?.optJSONObject("data")
+        val skey = data?.optString("skey")?.trim().orEmpty()
+        if (response.code !in 200..299 || root == null || root.optInt("ret", -1) != 0 || skey.isBlank()) {
+            AuthManager.markSkeyStatus(
+                context,
+                "失败 http=${response.code} ret=${root?.optInt("ret", -1)} " +
+                    "errcode=${root?.optInt("errcode", 0)}"
+            )
+            Diagnostics.log(context, "skey续期失败 ${AuthManager.skeyRefreshStatus(context)}")
+            return@withContext
+        }
+        val expires = data?.optString("expires_skey")?.trim()?.toIntOrNull()
+        AuthManager.updateSkey(context, skey, expires)
+        AuthManager.markSkeyStatus(
+            context,
+            "成功 " + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                .format(java.util.Date()) + " 有效期${expires ?: "未知"}h"
+        )
+        Diagnostics.log(context, "skey续期成功 有效期${expires ?: "未知"}h")
     }
 
     /** 调官方 checkCasService 换一张新票。 */
@@ -54,16 +89,24 @@ object SessionRefresher {
         }
 
         val response = WhistleHttp.call(context, WhistleHttp.BASE, params)
-        if (response.code !in 200..299) return false
-        val root = runCatching { JSONObject(response.body) }.getOrNull() ?: return false
-        if (root.optInt("ret", -1) != 0) return false
-        val data = root.optJSONObject("data") ?: return false
+        val root = runCatching { JSONObject(response.body) }.getOrNull()
+        val data = root?.optJSONObject("data")
         // 官方 UserLoginResult.needReLogin(): data.code == 401
-        if (data.optInt("code", 0) == 401) return false
-        val tgt = data.optJSONArray("tgtinfo") ?: return false
-        if (tgt.length() == 0) return false
+        val code = data?.optInt("code", 0) ?: 0
+        val tgt = data?.optJSONArray("tgtinfo")
+        if (response.code !in 200..299 || root == null || root.optInt("ret", -1) != 0 ||
+            code == 401 || tgt == null || tgt.length() == 0
+        ) {
+            Diagnostics.log(
+                context,
+                "换票失败 http=${response.code} ret=${root?.optInt("ret", -1)} " +
+                    "errcode=${root?.optInt("errcode", 0)} code=$code tgt=${tgt?.length() ?: -1}"
+            )
+            return false
+        }
         val newPword = data.optString("pword").takeIf { it.isNotBlank() }
         AuthManager.updateCasSession(context, tgt.toString(), newPword)
+        Diagnostics.log(context, "换票成功 ${tgt.length()} 张")
         return true
     }
 }
