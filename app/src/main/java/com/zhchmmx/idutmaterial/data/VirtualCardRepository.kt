@@ -18,12 +18,6 @@ import org.json.JSONObject
  */
 object VirtualCardRepository {
 
-    /**
-     * 虚拟卡入口总开关。食堂机具目前不认这个二维码，先下线入口；
-     * 代码保留，要恢复时改回 true 即可。二维码仍可在玉兰卡网页版里出示。
-     */
-    const val FEATURE_ENABLED = false
-
     /** 官方二维码有效期约 5 分钟，刷新一次即可。 */
     const val QR_VALID_SECONDS = 300
 
