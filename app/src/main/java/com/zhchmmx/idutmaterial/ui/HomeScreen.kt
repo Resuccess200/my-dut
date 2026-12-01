@@ -131,7 +131,20 @@ fun HomeScreen(
         }
         schedule = null
         scheduleHint = "正在读取课表…"
-        val result = withContext(Dispatchers.IO) { ScheduleRepository.load() }
+        // 与课表页一致：先按官方规则换票、读课表，登录失效再强制续期读一次，
+        // 这样票据过期时首页能自己连回来，不用手动点进课表转圈。
+        withContext(Dispatchers.IO) {
+            com.zhchmmx.idutmaterial.data.SessionRefresher.ensure(context)
+        }
+        var result = withContext(Dispatchers.IO) { ScheduleRepository.load() }
+        if (result is ScheduleRepository.Result.NeedLogin) {
+            val renewed = withContext(Dispatchers.IO) {
+                com.zhchmmx.idutmaterial.data.SessionRefresher.ensure(context, force = true)
+            }
+            if (renewed) {
+                result = withContext(Dispatchers.IO) { ScheduleRepository.load() }
+            }
+        }
         when (result) {
             is ScheduleRepository.Result.Ok -> {
                 schedule = result.schedule
