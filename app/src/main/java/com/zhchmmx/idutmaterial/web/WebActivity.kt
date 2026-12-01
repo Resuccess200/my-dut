@@ -54,6 +54,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.google.android.material.button.MaterialButton
 import com.zhchmmx.idutmaterial.R
 import com.zhchmmx.idutmaterial.VirtualCardActivity
+import com.zhchmmx.idutmaterial.data.VirtualCardRepository
 import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.Diagnosable
 import com.zhchmmx.idutmaterial.data.Diagnostics
@@ -558,8 +559,11 @@ class WebActivity : ComponentActivity(), Diagnosable {
                 "startNativePage" -> {
                     val pageName = params.optString("pageName")
                     val activity = params.optString("activity")
-                    val wantsCard = pageName == "schoolCard" ||
+                    // 虚拟卡暂时下线，玉兰卡 H5 请求打开原生校园卡页时按不支持处理。
+                    val wantsCard = VirtualCardRepository.FEATURE_ENABLED && (
+                        pageName == "schoolCard" ||
                         activity.contains("MyCardActivity", ignoreCase = true)
+                    )
                     if (wantsCard) {
                         runOnUiThread {
                             startActivity(

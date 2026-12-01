@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.VirtualCardRepository
 import java.util.Locale
 
@@ -241,6 +243,15 @@ private fun VirtualCardContent(
             }
         }
 
+        if (Diagnostics.enabled(LocalContext.current)) {
+            // 调试用：把二维码里实际编码的内容原样显示出来，方便和官方 App 的对比。
+            Text(
+                text = "调试：二维码内容=${state.card.url}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Spacer(Modifier.height(18.dp))
         Text(
             text = "把二维码对准食堂机具的扫码口即可消费，虚拟卡和实体卡共用余额。",

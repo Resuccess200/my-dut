@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhchmmx.idutmaterial.data.CardRepository
+import com.zhchmmx.idutmaterial.data.VirtualCardRepository
 import java.util.Locale
 
 sealed interface CardUiState {
@@ -296,21 +297,24 @@ private fun CardContent(
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-        Button(
-            onClick = onVirtualCard,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("出示虚拟卡")
+        // 虚拟卡暂时下线：食堂机具不认这个码，需要时去玉兰卡网页版出示。
+        if (VirtualCardRepository.FEATURE_ENABLED) {
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = onVirtualCard,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("出示虚拟卡")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "在食堂机具上扫这个二维码即可消费，和实体卡共用余额。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "在食堂机具上扫这个二维码即可消费，和实体卡共用余额。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
         Spacer(Modifier.height(22.dp))
         Text(
