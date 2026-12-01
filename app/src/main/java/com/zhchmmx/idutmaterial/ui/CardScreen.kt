@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.sp
 import com.zhchmmx.idutmaterial.data.CardRepository
 import java.util.Locale
 
+/** 玉兰卡页是否显示「出示虚拟卡」按钮。 */
+private const val SHOW_VIRTUAL_CARD_ENTRY = false
+
 sealed interface CardUiState {
     data class Loading(val message: String? = null) : CardUiState
 
@@ -296,21 +299,24 @@ private fun CardContent(
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-        Button(
-            onClick = onVirtualCard,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("出示虚拟卡")
+        // 只隐藏本页的「出示虚拟卡」入口；原生虚拟卡页和网页版跳转过来的那条路都不动。
+        if (SHOW_VIRTUAL_CARD_ENTRY) {
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = onVirtualCard,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("出示虚拟卡")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "在食堂机具上扫这个二维码即可消费，和实体卡共用余额。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "在食堂机具上扫这个二维码即可消费，和实体卡共用余额。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
         Spacer(Modifier.height(22.dp))
         Text(
