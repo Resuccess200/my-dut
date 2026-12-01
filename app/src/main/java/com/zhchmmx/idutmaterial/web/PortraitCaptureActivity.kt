@@ -8,7 +8,10 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.DecodeHintType
 import com.journeyapps.barcodescanner.CaptureActivity
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.journeyapps.barcodescanner.camera.CameraSettings
 
@@ -19,7 +22,7 @@ import com.journeyapps.barcodescanner.camera.CameraSettings
  * TRY_HARDER 解码）。ZXing 默认的 CaptureActivity 是给商品条码用的，
  * 直接拿来扫屏幕上偏小、带反光的收款码，识别会明显偏慢，所以这里：
  *   1. 连续对焦 + 测光，近距离也能合焦；
- *   2. 解码器只保留二维码和常见一维码，并打开 TRY_HARDER / ALSO_INVERTED；
+ *   2. 解码器只保留二维码，并打开 TRY_HARDER，用两个线程解码；
  *   3. 加一个手电筒开关，机具屏幕反光或食堂光线暗时可以补光。
  */
 class PortraitCaptureActivity : CaptureActivity() {
@@ -30,8 +33,26 @@ class PortraitCaptureActivity : CaptureActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         super.onCreate(savedInstanceState)
         val view = findViewById<View>(R_ID_BARCODE_SCANNER) as? DecoratedBarcodeView ?: return
+        tuneDecoder(view)
         tuneCamera(view)
         addTorchButton(view)
+    }
+
+    /**
+     * 库默认的解码器会尝试十几种码制、不开任何 hint，每一帧都在全格式上暴力试。
+     * 玉兰卡机具上只有二维码，这里只留 QR，并打开 TRY_HARDER（更耐心地找定位图案），
+     * 用两个线程并行解码。
+     */
+    private fun tuneDecoder(view: DecoratedBarcodeView) {
+        view.decoderFactory = DefaultDecoderFactory(
+            setOf(BarcodeFormat.QR_CODE),
+            mapOf(
+                DecodeHintType.TRY_HARDER to true,
+                DecodeHintType.CHARACTER_SET to "UTF-8"
+            ),
+            null,
+            2
+        )
     }
 
     private fun tuneCamera(view: DecoratedBarcodeView) {

@@ -90,7 +90,7 @@ class CampusRunActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
-            refreshKey += 1
+            // 不在这里刷状态：onResume 紧跟着就会触发一次，两次并发加载会把页面闪一下。
             Toast.makeText(this, "体育平台登录成功", Toast.LENGTH_SHORT).show()
         }
     }

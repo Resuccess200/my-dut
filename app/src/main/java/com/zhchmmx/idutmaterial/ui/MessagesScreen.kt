@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.zhchmmx.idutmaterial.data.CampusMessage
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.MessageAuthMissingException
 import com.zhchmmx.idutmaterial.data.MessageFeed
 import com.zhchmmx.idutmaterial.data.MessageRepository
@@ -173,6 +174,15 @@ fun MessagesScreen(
             }
         }
 
+            if (Diagnostics.enabled(context) && feed?.syncTrace != null) {
+            item {
+                Text(
+                    text = "调试：${feed?.syncTrace}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         val needLogin = feed?.error == "登录后查看消息"
         if (needLogin) {
             item { MessageLoginCard(onLogin = onLogin) }

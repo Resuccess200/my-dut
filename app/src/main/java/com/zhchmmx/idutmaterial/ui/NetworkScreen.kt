@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.NetworkRepository
 import java.util.Locale
 
@@ -226,6 +228,14 @@ private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
                     }
                 )
             }
+        }
+
+        if (Diagnostics.enabled(LocalContext.current)) {
+            Text(
+                text = "调试：来源=${status.source} 已用=${status.usedBytes} 字节 剩余=${status.remainingBytes} 字节",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (state.fromCache) {

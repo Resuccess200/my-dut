@@ -38,7 +38,9 @@ data class MessageFeed(
     val messages: List<CampusMessage>,
     val unreadCount: Int,
     val fromCache: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** 每一步接口的原始结果，只在调试模式展示，用来查「消息页是空的」。 */
+    val syncTrace: String? = null
 )
 
 class MessageAuthMissingException : Exception("需要先登录")
@@ -54,48 +56,48 @@ object MessageRepository {
     private const val KEY_CLIENT_REGISTERED = "client_registered"
     private const val KEY_CLIENT_ACCOUNT = "client_account"
     private const val KEY_INITIALIZED = "initialized"
-
-    private val FALLBACK_QUERIES = listOf(
-        // 没有解析到待收消息 ID 时才尝试这两条；不作为主路径，避免把“我发出的通知”混进收件箱。
-        "m=orginfo&a=getMsgInfo",
-        "m=notice&a=getMsgList&type=receive&is_send_flag=0&offset=0&limit=50"
-    )
+    private const val KEY_LAST_TRACE = "last_trace"
+    private const val KEY_FAILED_IDS = "failed_ids"
+    private const val MAX_CACHE = 300
 
     suspend fun poll(context: Context, notifyNew: Boolean = true): MessageFeed =
         withContext(Dispatchers.IO) {
             val cached = loadCache(context)
-            val fresh = try {
-                fetchAll(context)
+            val trace = StringBuilder()
+            val received = try {
+                fetchAll(context, trace)
             } catch (e: MessageAuthMissingException) {
+                trace.append("| 登录态缺失")
                 return@withContext MessageFeed(
                     messages = cached,
                     unreadCount = cached.count { !it.isRead },
                     fromCache = cached.isNotEmpty(),
-                    error = "登录后查看消息"
+                    error = "登录后查看消息",
+                    syncTrace = saveTrace(context, trace)
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                trace.append("| 异常 ").append(e.javaClass.simpleName)
                 return@withContext MessageFeed(
                     messages = cached,
                     unreadCount = cached.count { !it.isRead },
                     fromCache = cached.isNotEmpty(),
-                    error = "暂时无法获取消息，请稍后重试"
+                    error = "暂时无法获取消息，请稍后重试",
+                    syncTrace = saveTrace(context, trace)
                 )
             }
-
-            if (fresh.isEmpty() && cached.isNotEmpty()) {
-                // 官方接口有时会把“没有新消息”和“当前账号无权限”都返回成空数组。
-                // 此时保留已有缓存，避免消息页整页被清空；下次同步成功后再覆盖。
-                return@withContext MessageFeed(
-                    messages = cached,
-                    unreadCount = cached.count { !it.isRead },
-                    fromCache = true
-                )
-            }
+            // reSendMsgInfo 是一次性的：拉过一次的消息服务器就不再排队了。
+            // 所以收件箱 = 本地已有 + 这次新到的，绝不能用这次的结果整体覆盖本地，
+            // 否则上一轮通知过的消息会在下一轮轮询时被清掉。
             val oldIds = cached.map { it.id }.toSet()
-            val added = fresh.filter { it.id !in oldIds }
+            val added = received.filter { it.id !in oldIds }
+            val inbox = (received + cached.filter { it.id !in received.map { m -> m.id }.toSet() })
+                .sortedByDescending { it.timeMillis }
+                .take(MAX_CACHE)
+            trace.append(" => 新到 ").append(added.size).append(" 条，收件箱 ").append(inbox.size).append(" 条")
+
             val initialized = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_INITIALIZED, false)
-            saveCache(context, fresh)
+            saveCache(context, inbox)
             if (notifyNew && initialized && AppSettings.isMessageNotifyEnabled(context)) {
                 added.take(5).forEach { message ->
                     runCatching {
@@ -111,10 +113,20 @@ object MessageRepository {
                     .apply()
             }
             MessageFeed(
-                messages = fresh,
-                unreadCount = fresh.count { !it.isRead },
-                fromCache = false
+                messages = inbox,
+                unreadCount = inbox.count { !it.isRead },
+                fromCache = false,
+                syncTrace = saveTrace(context, trace)
             )
+        }
+
+        private fun saveTrace(context: Context, trace: StringBuilder): String {
+            val text = trace.toString()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_LAST_TRACE, text)
+                .apply()
+            if (Diagnostics.enabled(context)) Diagnostics.log(context, "消息同步$text")
+            return text
         }
 
     fun cached(context: Context): List<CampusMessage> = loadCache(context)
@@ -156,32 +168,45 @@ object MessageRepository {
             .apply()
     }
 
-    private fun fetchAll(context: Context): List<CampusMessage> {
+    /**
+     * 只拉“收到的消息”。官方“我发出的通知”用的 getMsgList 不属于收件箱，
+     * 之前把它当兜底混进来，结果每轮都用那一条把本地收件箱覆盖掉。
+     */
+    private fun fetchAll(context: Context, trace: StringBuilder? = null): List<CampusMessage> {
         val skey = AuthManager.skey(context).orEmpty()
         if (skey.isBlank()) throw MessageAuthMissingException()
 
-        val clientId = ensureClientId(context, skey)
-        val pendingIds = fetchPendingIds(context, skey, clientId)
-        val detailed = pendingIds.take(20).mapNotNull { id ->
-            runCatching { fetchMessage(context, skey, id) }.getOrNull()
-        }
-
-        val merged = detailed.toMutableList()
-        if (merged.isEmpty()) {
-            // 兼容不同部署：如果 reSendMsgInfo 没有返回待收 ID，再退回官方详情/通知列表接口。
-            for (query in FALLBACK_QUERIES) {
-                runCatching { fetch(context, query, skey) }
-                    .getOrNull()
-                    ?.let { merged += it }
-            }
-        }
-
+        val clientId = ensureClientId(context, skey, trace)
+        val pendingIds = (loadFailedIds(context) + fetchPendingIds(context, skey, clientId, trace))
+            .distinct()
+        trace.add(" 待收ID ${pendingIds.size}")
+        val stillFailed = mutableListOf<String>()
         val selfId = AuthManager.userId(context).orEmpty()
-        return merged
-            .filterNot { it.outgoing || (selfId.isNotBlank() && it.sendUid == selfId) }
-            .distinctBy { it.id }
-            .sortedByDescending { it.timeMillis }
-            .take(100)
+        val received = mutableListOf<CampusMessage>()
+        for (id in pendingIds.take(30)) {
+            val message = runCatching { fetchMessage(context, skey, id, trace) }.getOrNull()
+            if (message == null) {
+                // 这次没拉到正文的 ID 记下来，下一轮补拉；不然服务器已经出队，这条就永远丢了。
+                stillFailed += id
+                continue
+            }
+            if (!message.outgoing && (selfId.isBlank() || message.sendUid != selfId)) received += message
+        }
+        saveFailedIds(context, stillFailed)
+        trace.add(" 正文成功 ${pendingIds.take(30).size - stillFailed.size}")
+        return received.distinctBy { it.id }
+    }
+
+    private fun loadFailedIds(context: Context): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_FAILED_IDS, null).orEmpty().split('|')
+            .filter { it.isNotBlank() }
+            .takeLast(50)
+
+    private fun saveFailedIds(context: Context, ids: List<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_FAILED_IDS, ids.takeLast(50).joinToString("|"))
+            .apply()
     }
 
     /**
@@ -192,7 +217,7 @@ object MessageRepository {
      * 当前包不能直接复用官方推送 SDK 的签名，所以用一个持久化的设备标识
      * 注册成消息客户端；只要服务端按 client_id 排队，轮询就能拿到消息。
      */
-    private fun ensureClientId(context: Context, skey: String): String {
+    private fun ensureClientId(context: Context, skey: String, trace: StringBuilder? = null): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_CLIENT_ID, null)
             ?.takeIf { it.isNotBlank() }
@@ -212,7 +237,8 @@ object MessageRepository {
             "&client_id=" + enc(clientId) +
             "&client_id_ex=" + enc(clientId) +
             "&os_type=android"
-        val root = runCatching { requestJson(context, query, skey) }.getOrNull()
+        trace.add(" | setClientId")
+        val root = runCatching { requestJson(context, query, skey, trace) }.getOrNull()
         if (root != null) {
             prefs.edit()
                 .putBoolean(KEY_CLIENT_REGISTERED, true)
@@ -222,12 +248,19 @@ object MessageRepository {
         return clientId
     }
 
-    private fun fetchPendingIds(context: Context, skey: String, clientId: String): List<String> {
+    private fun fetchPendingIds(
+        context: Context,
+        skey: String,
+        clientId: String,
+        trace: StringBuilder? = null
+    ): List<String> {
         val query = "m=orginfo&a=reSendMsgInfo" +
             "&client_id=" + enc(clientId) +
             "&is_load_idphoto=1"
-        val root = requestJson(context, query, skey) ?: return emptyList()
+        trace.add(" | reSendMsgInfo(client=${clientId.take(6)}…)")
+        val root = requestJson(context, query, skey, trace) ?: return emptyList()
         val data = root.optJSONObject("data") ?: root
+        trace.add(" data键=${data.keys().asSequence().take(12).joinToString(",")}")
         val ids = mutableListOf<String>()
         for (key in listOf("msg_id", "app_msg_id", "conver_msg_id")) {
             val array = data.optJSONArray(key) ?: continue
@@ -238,23 +271,24 @@ object MessageRepository {
         return ids.distinct()
     }
 
-    private fun fetchMessage(context: Context, skey: String, msgId: String): CampusMessage? {
+    private fun fetchMessage(
+        context: Context,
+        skey: String,
+        msgId: String,
+        trace: StringBuilder? = null
+    ): CampusMessage? {
         val query = "m=orginfo&a=getMsgInfo&msg_id=" + enc(msgId)
-        val root = requestJson(context, query, skey) ?: return null
+        val root = requestJson(context, query, skey, trace) ?: return null
         val messages = parseMessages(root, context)
         return messages.firstOrNull { it.remoteId == msgId || it.id == msgId }
             ?: messages.firstOrNull()
     }
 
-    private fun fetch(context: Context, query: String, skey: String): List<CampusMessage> {
-        val root = requestJson(context, query, skey) ?: return emptyList()
-        return parseMessages(root, context)
-    }
-
     private fun requestJson(
         context: Context,
         query: String,
-        skey: String
+        skey: String,
+        trace: StringBuilder? = null
     ): JSONObject? {
         val url = buildUrl(context, query)
         val connection = try {
@@ -273,8 +307,12 @@ object MessageRepository {
             throw MessageNetworkException()
         }
 
+        fun note(text: String) {
+            trace.add(" $text")
+        }
         try {
             val code = connection.responseCode
+            note("http=$code")
             if (code in 300..399 || code == 401 || code == 403) {
                 throw MessageAuthMissingException()
             }
@@ -282,20 +320,42 @@ object MessageRepository {
             val text = (connection.inputStream ?: return null)
                 .bufferedReader(Charsets.UTF_8)
                 .use { it.readText() }
-            if (text.trimStart().startsWith("<")) throw MessageAuthMissingException()
-            val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
-            WhistleSigner.updateServerTime(root)
-            if (root.optInt("ret", 0) != 0 || root.optInt("errcode", 0) != 0) {
+            if (text.trimStart().startsWith("<")) {
+                note("返回HTML")
+                throw MessageAuthMissingException()
+            }
+            val root = runCatching { JSONObject(text) }.getOrNull()
+            if (root == null) {
+                note("非JSON:" + text.take(60).replace('\n', ' '))
                 return null
             }
+            WhistleSigner.updateServerTime(root)
+            if (root.optInt("ret", 0) != 0 || root.optInt("errcode", 0) != 0) {
+                note(
+                    "ret=" + root.optInt("ret", 0) +
+                        " errcode=" + root.optInt("errcode", 0) +
+                        " msg=" + root.optString("msg").take(60) +
+                        " data=" + dataType(root.opt("data"))
+                )
+                return null
+            }
+            note("ok data=" + dataType(root.opt("data")))
             return root
         } catch (e: MessageAuthMissingException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            note("异常:" + e.javaClass.simpleName)
             return null
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun dataType(value: Any?): String = when (value) {
+        null -> "无"
+        is JSONObject -> "对象" + value.keys().asSequence().take(10).joinToString(",", "{", "}")
+        is JSONArray -> "数组[" + value.length() + "]"
+        else -> value.javaClass.simpleName
     }
 
     private fun buildUrl(context: Context, query: String): String {
@@ -564,3 +624,7 @@ object MessageRepository {
 // 让消息发送者过滤能按结构化字段判断；这里保留一个轻量扩展入口，
 // 未来若接口返回 send_uid 可直接替换，而不影响上层 UI。
 private fun CampusMessage.outgoingBy(context: Context): Boolean = false
+
+private fun StringBuilder?.add(text: String) {
+    this?.append(text)
+}

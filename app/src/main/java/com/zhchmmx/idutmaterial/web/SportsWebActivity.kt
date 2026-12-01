@@ -37,6 +37,7 @@ import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.SchoolAppEntry
 import com.zhchmmx.idutmaterial.data.SchoolAppRepository
 import com.zhchmmx.idutmaterial.data.SportsPlatform
+import com.zhchmmx.idutmaterial.data.SportsRepository
 import com.zhchmmx.idutmaterial.data.SportsSessionStore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -61,7 +62,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 .split(';').firstOrNull { it.trim().startsWith("wengine_vpn_ticket=") }
                 ?.substringAfter('=')?.trim()?.length ?: 0
         }")
-        appendLine("targetLoaded=$targetLoaded targetRequested=$targetRequested authAttempts=$webVpnAuthAttempts authFailed=$webVpnAuthFailed")
+        appendLine("targetLoaded=$targetLoaded targetRequested=$targetRequested authFailed=$webVpnAuthFailed")
         append("状态文案：${statusText.text}")
     }
 
@@ -81,125 +82,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
          * 这里在页面里挂一层 XHR/fetch 记录器，直接记下平台自己请求带的
          * Authorization / tokenMobile，以及请求体里的 userId。
          */
-        private const val AUTH_PATCH_SCRIPT = """
-            (function() {
-              try {
-                if (window.__iscpAuth && window.__iscpAuth.installed) return;
-                var cap = window.__iscpAuth || {};
-                cap.installed = true;
-                cap.token = cap.token || '';
-                cap.userId = cap.userId || '';
-                cap.urls = cap.urls || [];
-                window.__iscpAuth = cap;
-                function rememberToken(value) {
-                  if (!value) return;
-                  var text = String(value).trim();
-                  if (text.length >= 8) cap.token = text;
-                }
-                function rememberUserId(value) {
-                  if (!value) return;
-                  var text = String(value).trim();
-                  if (text.length >= 1) cap.userId = text;
-                }
-                function rememberBody(body) {
-                  if (!body) return;
-                  var text = '';
-                  try { text = String(body); } catch (e) {}
-                  if (!text) return;
-                  var m = text.match(/"user\s*id"\s*:\s*"([^"]+)"/i) ||
-                          text.match(/user\s*id=([^&]+)/i) ||
-                          text.match(/userId=([^&]+)/i);
-                  if (m) rememberUserId(decodeURIComponent(m[1]));
-                }
-                function scanResponse(obj, depth) {
-                  if (!obj || depth > 3) return;
-                  if (typeof obj !== 'object') return;
-                  for (var k in obj) {
-                    var v = obj[k];
-                    if (typeof v === 'string') {
-                      var nk = String(k).toLowerCase();
-                      if (nk.indexOf('token') >= 0 && !/(expire|time|type|url|name)/i.test(nk) &&
-                          v.trim().length >= 8) rememberToken(v);
-                      if (nk.indexOf('userid') >= 0 || nk.indexOf('user_id') >= 0 ||
-                          nk.indexOf('uid') >= 0) rememberUserId(v);
-                    } else if (v && typeof v === 'object') {
-                      scanResponse(v, depth + 1);
-                    }
-                  }
-                }
-                function rememberJson(text) {
-                  if (!text) return;
-                  try {
-                    var obj = JSON.parse(String(text));
-                    scanResponse(obj, 0);
-                  } catch (e0) {}
-                }
-                function rememberHeaders(headers) {
-                  if (!headers) return;
-                  try {
-                    if (typeof headers.forEach === 'function' && !Array.isArray(headers)) {
-                      headers.forEach(function(value, key) {
-                        if (/authorization|token/i.test(String(key))) rememberToken(value);
-                      });
-                    } else {
-                      for (var k in headers) {
-                        if (/authorization|token/i.test(k)) rememberToken(headers[k]);
-                      }
-                    }
-                  } catch (e1) {}
-                }
-                var open = XMLHttpRequest.prototype.open;
-                XMLHttpRequest.prototype.open = function(method, url) {
-                  try {
-                    this.__iscpUrl = String(url || '');
-                    if (this.__iscpUrl) cap.urls.push(this.__iscpUrl.substring(0, 200));
-                  } catch (e2) {}
-                  return open.apply(this, arguments);
-                };
-                var setHeader = XMLHttpRequest.prototype.setRequestHeader;
-                XMLHttpRequest.prototype.setRequestHeader = function(key, value) {
-                  try {
-                    if (/authorization|token/i.test(String(key))) rememberToken(value);
-                  } catch (e3) {}
-                  return setHeader.apply(this, arguments);
-                };
-                var send = XMLHttpRequest.prototype.send;
-                XMLHttpRequest.prototype.send = function(body) {
-                  try {
-                    rememberBody(body);
-                    this.addEventListener('load', function() {
-                      try { rememberJson(this.responseText); } catch (e7) {}
-                    });
-                  } catch (e4) {}
-                  return send.apply(this, arguments);
-                };
-                var originalFetch = window.fetch;
-                if (originalFetch) {
-                  window.fetch = function(input, init) {
-                    try {
-                      var url = typeof input === 'string' ? input : (input && input.url);
-                      if (url) cap.urls.push(String(url).substring(0, 200));
-                      if (init) {
-                        rememberHeaders(init.headers);
-                        rememberBody(init.body);
-                      }
-                    } catch (e5) {}
-                    var result = originalFetch.apply(this, arguments);
-                    try {
-                      result.then(function(response) {
-                        try {
-                          response.clone().text().then(rememberJson);
-                        } catch (e8) {}
-                        return response;
-                      });
-                    } catch (e9) {}
-                    return result;
-                  };
-                }
-              } catch (e6) {}
-            })();
-        """
-
         private const val SESSION_SCRIPT = """
             (function() {
               function dump(store) {
@@ -377,6 +259,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     private var officialType: String? = null
     private var directWatchdog: Runnable? = null
     private var webVpnAuthAttempts = 0
+    private var webVpnIdleChecks = 0
     private var webVpnAuthFailed = false
     private var networkAuth: String? = null
     private var networkUserId: String? = null
@@ -460,11 +343,28 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
         )
         setContentView(root)
 
-        AuthManager.injectSession(this)
         configureWebView()
         setupBackHandling()
-        loadDirect()
-        resolveOfficialApp()
+        // 和 WebActivity / 官方 InnerBrowser.loadPage 一样的顺序：
+        // 先等 CAS 换票和 skey 续期回来，再把 Cookie 注入 WebView，最后才加载首屏。
+        // 之前是先加载、换票在后台并发进行，Cookie 中途被换掉会让平台登录跳转半路失败。
+        lifecycleScope.launch {
+            withTimeoutOrNull(3_000) {
+                runCatching { SessionRefresher.ensure(this@SportsWebActivity) }
+                runCatching { SessionRefresher.ensureSkey(this@SportsWebActivity) }
+            }
+            if (finished) return@launch
+            AuthManager.injectSession(this@SportsWebActivity)
+            // 官方的进入方式就是直接打开服务端下发的入口地址。上次用过的入口先拿来直接开，
+            // 不再先试一遍内网直连、超时后才切过去；后台再刷新一次入口配置。
+            SchoolAppRepository.cached(this@SportsWebActivity)?.let { app ->
+                officialApp = app
+                officialUrl = app.url
+                officialType = app.type
+            }
+            loadDirect()
+            resolveOfficialApp()
+        }
     }
 
     /**
@@ -473,7 +373,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
      */
     private fun resolveOfficialApp() {
         lifecycleScope.launch {
-            SessionRefresher.ensureSkey(this@SportsWebActivity)
             val app = withTimeoutOrNull(25_000) {
                 SchoolAppRepository.resolve(this@SportsWebActivity, force = true)
             } ?: return@launch
@@ -520,10 +419,9 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = WebSettings.getDefaultUserAgent(this@SportsWebActivity)
-                .replace("; wv", "")
-                .replace(Regex(" Version/\\d+\\.\\d+"), "")
-                .trim() + " weishao(3.3.12.75026)"
+            // 和 WebActivity 的 weishao 模式一致：保留 WebView 默认 UA，只追加 weishao 标记。
+            userAgentString = WebSettings.getDefaultUserAgent(this@SportsWebActivity).trim() +
+                " weishao(3.3.12.75026)"
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -532,16 +430,8 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 request: WebResourceRequest
             ): Boolean {
                 if (finished) return false
-                val url = request.url.toString()
-                // 平台前端把 BASE_URL 写死成内网地址，CAS 跳转和部分链接会直接指回内网。
-                // WebVPN 模式下把这些主框架导航重新包一层，避免离开校园网后卡死在内网地址。
-                if (webVpnMode &&
-                    url.startsWith(SportsPlatform.DIRECT_ORIGIN) &&
-                    request.method != "POST"
-                ) {
-                    view.loadUrl(SportsPlatform.wrap(url))
-                    return true
-                }
+                // 和 WebActivity 一样不拦主框架跳转。之前在 WebVPN 模式下把 8081 的跳转
+                // 重新包一层网关地址，平台登录跳转链里有一跳会指回自己，结果原地打转。
                 return false
             }
 
@@ -554,7 +444,12 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 // 平台页面里的 mobile-server-config.js 会把 BASE_URL 指回
                 // 202.118.65.138:8081，WebVPN 下所有 XHR 都会断掉。
                 // 直接把这个文件换成 WebVPN 的根地址，页面内请求自然走隧道。
-                if (webVpnMode && url.contains("mobile-server-config.js")) {
+                // 只替换真正经网关下发的那份。页面直接从 202.118.65.138 加载时，
+                // 它自己的配置文件不能动，否则它的请求会被指到网关地址上，登录页直接白屏。
+                if (webVpnMode &&
+                    url.startsWith(SportsPlatform.WEBVPN_ORIGIN) &&
+                    url.contains("mobile-server-config.js")
+                ) {
                     return WebResourceResponse(
                         "application/javascript",
                         "UTF-8",
@@ -568,8 +463,8 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 if (url != null && url.contains("ticket=ST-")) {
                     AuthManager.markLoggedIn(this@SportsWebActivity)
                 }
-                // 尽早挂上 XHR/fetch 记录器，平台后续的登录请求就会把真实 token 暴露出来。
-                view.evaluateJavascript(AUTH_PATCH_SCRIPT, null)
+                // 不再往页面里注入 XHR/fetch 补丁：请求头里的 token 由
+                // shouldInterceptRequest 原生拿到，改写页面的 XHR 反而会打断登录跳转。
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -578,8 +473,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 CookieManager.getInstance().flush()
                 LoginBus.refresh(this@SportsWebActivity)
                 if (finished || url == "about:blank") return
-                // 有些页面加载完成后才初始化前端框架，再补挂一次。
-                view.evaluateJavascript(AUTH_PATCH_SCRIPT, null)
 
                 if (webVpnMode) {
                     handleWebVpnPage(view, url)
@@ -737,21 +630,9 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
 
     private fun loadTarget() {
         if (finished) return
-        if (webVpnMode && !isWebVpnAuthenticated()) {
-            targetRequested = true
-            if (webVpnAuthAttempts < 3) {
-                webVpnAuthAttempts += 1
-                showStatus("正在等待校园登录…")
-                webView.postDelayed({ if (!finished) loadTarget() }, 1_500)
-                return
-            }
-            // 网关的匿名 ticket 在个别版本里也会变长，等三轮仍拿不到明确状态就先放行，
-            // 失败后由 401/403 分支重新登录，避免一直卡在等待页。
-            webVpnAuthAttempts += 1
-        }
-        webVpnAuthAttempts = 0
         targetRequested = true
-        showStatus("正在进入体育平台…")
+        webVpnAuthAttempts = 0
+        showStatus("正在打开体育平台…")
         val raw = officialUrl ?: SportsPlatform.directUrl(path)
         val url = SportsPlatform.officialUrl(raw, officialType, AuthManager.verify(this))
         val target = if (!webVpnMode || SportsPlatform.isWebVpn(url)) url
@@ -783,68 +664,66 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     private fun handleWebVpnPage(view: WebView, url: String) {
         if (isLoginPage(url)) {
             showStatus("请先完成校园登录")
+            webVpnIdleChecks = 0
             scheduleTargetCheck(view, url)
             return
         }
-        if (!url.startsWith(SportsPlatform.WEBVPN_ORIGIN)) return
-
-        // 已经能抓到平台请求头里的 token 时，不再等 WebVPN ticket 长度判定；
-        // 不少会话的 ticket 不满足旧的长度阈值，但平台页面和请求已经证明登录成功。
-        if (isPlatformPage(url) &&
-            (isWebVpnAuthenticated() || webVpnAuthAttempts >= 3 || !networkAuth.isNullOrBlank())
-        ) {
+        if (!url.startsWith(SportsPlatform.WEBVPN_ORIGIN)) {
+            handleDirectPage(view, url)
+            return
+        }
+        if (isPlatformPage(url)) {
             targetLoaded = true
             webVpnAuthFailed = false
             showStatus("正在读取平台信息…")
             captureAttempts = 0
             captureOrWait()
         } else if (!targetRequested) {
-            showStatus("正在完成校园登录…")
+            showStatus("正在进入体育平台…")
             view.postDelayed({ if (!finished && !targetLoaded) loadTarget() }, 1_200)
         } else {
             scheduleTargetCheck(view, url)
         }
     }
 
+    /**
+     * 已经请求过入口、但当前页面既不是登录页也不是平台页时的轮询。
+     * 官方客户端这里什么都不判断，直接等页面自己跳完；网关跳转中间页停留几秒很常见。
+     * 只有连续多轮还停着不动才重新请求一次入口，避免在网关首页上卡死。
+     */
     private fun scheduleTargetCheck(view: WebView, url: String) {
         if (targetLoaded || finished) return
         view.postDelayed({
             if (finished || targetLoaded) return@postDelayed
             val current = webView.url.orEmpty()
-            val title = webView.title.orEmpty()
-            if (isLoginPage(current)) {
-                // 仍停在 WebVPN/CAS 登录页，等待用户完成登录。
-            } else if (current.startsWith(SportsPlatform.WEBVPN_ORIGIN) &&
-                (isWebVpnAuthenticated() || !networkAuth.isNullOrBlank())
-            ) {
-                if (isPlatformPage(current)) {
+            when {
+                isLoginPage(current) -> {
+                    // 用户还在登录页，继续等。
+                    webVpnIdleChecks = 0
+                    scheduleTargetCheck(view, current)
+                }
+                current.startsWith(SportsPlatform.WEBVPN_ORIGIN) && isPlatformPage(current) -> {
                     targetLoaded = true
                     captureOrWait()
-                } else {
-                    loadTarget()
                 }
-            } else if (current.startsWith(SportsPlatform.WEBVPN_ORIGIN) &&
-                !isWebVpnAuthenticated()
-            ) {
-                showStatus("正在完成校园登录…")
-                scheduleTargetCheck(view, current)
+                else -> {
+                    // 页面还在加载就继续等；CAS 跳转经网关走完要好几秒，不能在这时候打断它。
+                    if (webView.progress < 100) {
+                        webVpnIdleChecks = 0
+                        scheduleTargetCheck(view, current)
+                        return@postDelayed
+                    }
+                    webVpnIdleChecks += 1
+                    if (webVpnIdleChecks >= 8) {
+                        webVpnIdleChecks = 0
+                        targetRequested = false
+                        loadTarget()
+                    } else {
+                        scheduleTargetCheck(view, current)
+                    }
+                }
             }
         }, 1_500)
-    }
-
-    /**
-     * WebVPN 未登录时也会先发一个 16 位匿名 ticket；真正登录成功后 ticket 会换成更长的会话值。
-     * 不能只看“有没有 ticket”，否则会把匿名 ticket 当成已登录，直接去吃 401/403。
-     */
-    private fun isWebVpnAuthenticated(): Boolean {
-        val cookie = CookieManager.getInstance().getCookie(SportsPlatform.WEBVPN_ORIGIN).orEmpty()
-        val ticket = cookie.split(';')
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("wengine_vpn_ticket=") }
-            ?.substringAfter('=')
-            ?.trim()
-            .orEmpty()
-        return ticket.length >= 24
     }
 
     private fun clearWebVpnTicket() {
@@ -871,7 +750,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
 
     private fun captureOrWait() {
         if (finished) return
-        if (captureAttempts >= 40) {
+        if (captureAttempts >= 60) {
             showStatus(
                 if (loginMode) "登录没有完成，请点右上角刷新后重试。"
                 else "登录后会自动进入体质测评，请稍等。"
@@ -885,19 +764,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             val captured = parseSession(raw)
             val session = captured ?: fallbackSession()
             if (session != null) {
-                SportsSessionStore.save(
-                    this,
-                    token = session.token,
-                    userId = session.userId,
-                    apiBase = session.apiBase
-                )
-                if (loginMode) {
-                    setResult(RESULT_OK)
-                    finish()
-                    return@evaluateJavascript
-                }
-                showStatus("已连接体育平台")
-                reloadForRouteIfNeeded()
+                acceptSession(session)
             } else {
                 showStatus(
                     if (loginMode) "等待平台登录完成…"
@@ -905,6 +772,44 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 )
                 webView.postDelayed({ captureOrWait() }, 1_200)
             }
+        }
+    }
+
+    /**
+     * 平台 localStorage 里可能还是上一次的旧 token；先让平台自己验一次再保存。
+     * 以前抓到什么就存什么，校园跑页一回来原生请求就报 TIMEOUT，显示「登录已过期」，
+     * 要反复进出等平台把新 token 写回去才正常。
+     */
+    private fun acceptSession(session: SessionCapture) {
+        lifecycleScope.launch {
+            val usable = SportsRepository.verify(
+                this@SportsWebActivity,
+                token = session.token,
+                userId = session.userId,
+                apiBase = session.apiBase
+            )
+            if (finished) return@launch
+            if (usable == false) {
+                showStatus(
+                    if (loginMode) "等待平台登录完成…"
+                    else "登录后会自动进入体质测评"
+                )
+                webView.postDelayed({ captureOrWait() }, 1_200)
+                return@launch
+            }
+            SportsSessionStore.save(
+                this@SportsWebActivity,
+                token = session.token,
+                userId = session.userId,
+                apiBase = session.apiBase
+            )
+            if (loginMode) {
+                setResult(RESULT_OK)
+                finish()
+                return@launch
+            }
+            showStatus("已连接体育平台")
+            reloadForRouteIfNeeded()
         }
     }
 
@@ -946,8 +851,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     private fun reloadForRouteIfNeeded() {
         if (loginMode || targetReloads >= 2) return
         val current = webView.url.orEmpty()
-        // 平台已经落到 /mobilenew/ 路由时不要为了旧 /mobile hash 再加载一次；
-        // 否则服务器会把 /mobile 重定向回 /mobilenew，形成重复刷新。
+        // 官方入口登录完就落在 /mobilenew/#/index，这就是体育平台，不要再加载一次。
         if (current.contains("/mobilenew")) return
         val hash = path.substringAfter("#", "")
         if (hash.isBlank()) return
@@ -964,7 +868,8 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             val json = JSONObject(text)
             lastStorageKeys = readKeys(json.optJSONArray("localKeys"))
             lastSessionKeys = readKeys(json.optJSONArray("sessionKeys"))
-            val token = json.optString("token").trim().ifBlank { networkAuth.orEmpty().trim() }
+            // 优先用本次页面请求真正带出去的 token；localStorage 里的可能是上一次登录留下的旧值。
+            val token = networkAuth.orEmpty().trim().ifBlank { json.optString("token").trim() }
             var userId = json.optString("userId").trim()
             if (userId.isBlank()) userId = networkUserId.orEmpty().trim()
             if (userId.isBlank()) userId = userIdFromToken(token).orEmpty()

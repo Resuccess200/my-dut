@@ -33,7 +33,11 @@ data class CampusRunSnapshot(
 )
 
 class SportsSessionMissingException : Exception("需要登录体育平台")
-class SportsAuthExpiredException : Exception("体育平台登录已过期")
+/**
+ * [strong] 为 true 表示平台明确说了 token 无效（abnormal: TIMEOUT / 401 / 403）；
+ * 为 false 只是一次没拿到 JSON（例如 base 猜错回了 HTML），不能据此断定 token 过期。
+ */
+class SportsAuthExpiredException(val strong: Boolean = true) : Exception("体育平台登录已过期")
 class SportsNetworkException : Exception("体育平台暂时不可用")
 class SportsServerException : Exception("体育平台返回异常")
 
@@ -231,6 +235,41 @@ object SportsRepository {
      * 平台真实 userId 可能是站内数字 id，也可能直接使用学号；页面只给 token 时
      * 不能只押一个值。依次尝试已知候选，成功后再回写。
      */
+    /**
+     * 登录页抓到 token 后先问平台一次它能不能用。
+     * 平台 localStorage 里可能残留上一次的旧 token，平台自己还没刷新时我们抢先抓走，
+     * 原生请求就会报「登录已过期」。返回 true = 可用，false = 平台明确拒绝，null = 没问出结果。
+     */
+    suspend fun verify(
+        context: Context,
+        token: String,
+        userId: String,
+        apiBase: String
+    ): Boolean? = withContext(Dispatchers.IO) {
+        val session = SportsSession(token, userId, apiBase)
+        val userIds = candidateUserIds(context, userId)
+        var rejected = false
+        for (base in candidateBases(apiBase)) {
+            for (uid in userIds) {
+                val attempt = session.copy(apiBase = base, userId = uid)
+                try {
+                    post(
+                        attempt,
+                        RULE_PATH,
+                        mapOf("userId" to uid),
+                        cookieHeader(attempt)
+                    )
+                    return@withContext true
+                } catch (e: SportsAuthExpiredException) {
+                    if (e.strong) rejected = true
+                } catch (_: Exception) {
+                    // 网络 / 服务端问题，换下一个候选继续问。
+                }
+            }
+        }
+        if (rejected) false else null
+    }
+
     private fun candidateUserIds(context: Context, saved: String): List<String> {
         val values = listOf(
             saved,
@@ -468,7 +507,7 @@ object SportsRepository {
             val text = (connection.inputStream ?: throw SportsServerException())
                 .bufferedReader(Charsets.UTF_8)
                 .use { it.readText() }
-            if (text.trimStart().startsWith("<")) throw SportsAuthExpiredException()
+            if (text.trimStart().startsWith("<")) throw SportsAuthExpiredException(strong = false)
             return try {
                 JSONObject(text)
             } catch (e: Exception) {

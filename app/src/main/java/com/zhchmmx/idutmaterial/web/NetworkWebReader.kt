@@ -200,11 +200,28 @@ class NetworkWebReader(
                   return m ? m[1] : '';
                 }
                 var number = '[0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?';
-                var used = grab(new RegExp('(?:已用流量|已使用流量|本月已用|本月流量|已用|使用流量|套餐内已用)[^0-9]*(' + number + ')\\s*(TB|GB|G|MB|M|KB|K)', 'i'));
-                var usedUnit = grab(new RegExp('(?:已用流量|已使用流量|本月已用|本月流量|已用|使用流量|套餐内已用)[^0-9]*' + number + '\\s*(TB|GB|G|MB|M|KB|K)', 'i'));
-                var remaining = grab(new RegExp('(?:剩余流量|剩余|可用流量|套餐剩余)[^0-9]*(' + number + ')\\s*(TB|GB|G|MB|M|KB|K)', 'i'));
-                var remainingUnit = grab(new RegExp('(?:剩余流量|剩余|可用流量|套餐剩余)[^0-9]*' + number + '\\s*(TB|GB|G|MB|M|KB|K)', 'i'));
-                var fee = grab(new RegExp('(?:网费余额|剩余网费|账户余额|余额)[^0-9]*[¥￥]?\\s*(' + number + ')', 'i'));
+                // 按标签从具体到宽泛依次试。正则的 | 是按文本位置取最左匹配，
+                // 页面上如果先出现“上月已用流量”，旧的写法会直接把上月那条当成已用流量。
+                function grab(labels, withUnit) {
+                  for (var i = 0; i < labels.length; i++) {
+                    var tail = withUnit
+                      ? '[^0-9]*(' + number + ')\\s*(TB|GB|G|MB|M|KB|K)'
+                      : '[^0-9]*[¥￥]?\\s*(' + number + ')';
+                    var m = text.match(new RegExp(labels[i] + tail, 'i'));
+                    if (m) return m;
+                  }
+                  return null;
+                }
+                var genericUsed = '(?<!上月)(?<!上周)(?<!昨日)(?:已用流量|已使用流量|使用流量|已用)';
+                var usedMatch = grab(['本月已用流量', '本月已用', '本月流量', '套餐内已用', genericUsed], true);
+                var remainingMatch = grab(['本月剩余流量', '本月剩余', '套餐剩余', '(?<!上月)(?<!上周)剩余流量', '(?<!上月)(?<!上周)可用流量', '(?<!上月)(?<!上周)剩余'], true);
+                var feeMatch = grab(['网费余额', '剩余网费', '账户余额', '余额'], false);
+                function val(m, idx) { return m ? m[idx] : ''; }
+                var used = val(usedMatch, 1).replace(/,/g, '');
+                var usedUnit = val(usedMatch, 2);
+                var remaining = val(remainingMatch, 1).replace(/,/g, '');
+                var remainingUnit = val(remainingMatch, 2);
+                var fee = val(feeMatch, 1).replace(/,/g, '');
                 return JSON.stringify({
                   used: used.replace(/,/g, ''),
                   usedUnit: usedUnit,
