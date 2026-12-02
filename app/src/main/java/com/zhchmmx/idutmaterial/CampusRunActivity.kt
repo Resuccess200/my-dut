@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.CampusRunSnapshot
+import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.SportsAuthExpiredException
 import com.zhchmmx.idutmaterial.data.SportsPlatform
 import com.zhchmmx.idutmaterial.data.SportsRepository
@@ -872,6 +873,20 @@ private suspend fun loadCampusRunState(context: Context): CampusRunUiState {
             loading = false
         )
     } catch (e: SportsAuthExpiredException) {
+        if (!e.strong) {
+            // 平台没有明确说 token 无效（超时 / 302 / 返回兜底页），
+            // 不能直接清会话把人踢回登录页——那会变成“反复退出重进”的死循环。
+            Diagnostics.log(
+                context,
+                "校园跑：登录态可疑｜${SportsRepository.lastDiagnostic ?: e.detail}"
+            )
+            return CampusRunUiState(
+                hasSession = true,
+                error = "平台暂时没响应，点「网页版」重新登录后再刷新。",
+                monitoring = SportsSessionStore.isMonitoring(context),
+                loading = false
+            )
+        }
         // 刚登录完成时 WebView 的 Cookie / token 可能还没完全落盘，
         // 第一次接口拿到 302 很常见；先等一秒再试一次，别立刻清会话并弹回登录。
         delay(1_200)
@@ -901,7 +916,13 @@ private suspend fun loadCampusRunState(context: Context): CampusRunUiState {
             error = "请先登录体育平台。",
             loading = false
         )
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        // 以前这里只回一句“暂时无法读取”，真实原因（HTTP 码 / 超时 / 哪个 base）
+        // 全被吞掉，诊断面板看不出来。现在原样记一条。
+        Diagnostics.log(
+            context,
+            "校园跑：取数失败｜${SportsRepository.lastDiagnostic ?: e.message ?: e.javaClass.simpleName}"
+        )
         CampusRunUiState(
             hasSession = true,
             error = "暂时无法获取校园跑状态，请稍后重试。",

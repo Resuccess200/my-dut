@@ -37,6 +37,7 @@ import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.SchoolAppEntry
 import com.zhchmmx.idutmaterial.data.SchoolAppRepository
 import com.zhchmmx.idutmaterial.data.SportsPlatform
+import com.zhchmmx.idutmaterial.data.SportsProbeState
 import com.zhchmmx.idutmaterial.data.SportsRepository
 import com.zhchmmx.idutmaterial.data.SportsSessionStore
 import kotlinx.coroutines.launch
@@ -63,6 +64,8 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 ?.substringAfter('=')?.trim()?.length ?: 0
         }")
         appendLine("targetLoaded=$targetLoaded targetRequested=$targetRequested authFailed=$webVpnAuthFailed")
+        appendLine("sessionAccepted=$sessionAccepted 重载次数=$targetReloads 探活失败=$probeFailures")
+        appendLine("最近探活/取数：${SportsRepository.lastDiagnostic ?: "无"}")
         append("状态文案：${statusText.text}")
     }
 
@@ -264,6 +267,18 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     private var networkAuth: String? = null
     private var networkUserId: String? = null
     private var networkApiBase: String? = null
+    /** 页面自己请求接口时暴露出来的真实接口前缀（含 host 和路径），比猜的 base 可靠得多。 */
+    private var networkApiPathBase: String? = null
+    /** 页面自己最后一次请求带出的 Authorization 的时间戳；0 表示这个页面还没发过请求。 */
+    private var networkAuthAt = 0L
+    /** 平台明确说 token 过期了，localStorage 里还是那份旧的，不能再拿来探活。 */
+    private var tokenStale = false
+    private var authWaits = 0
+    /** 真的拿到 findExeRule PASS 后置位；之后不再重复抓会话、不再重载页面。 */
+    private var sessionAccepted = false
+    private var probeFailures = 0
+    /** 为了切到目标路由，最多重载一次。 */
+    private var routeReloaded = false
     private var lastStorageKeys: List<String> = emptyList()
     private var lastSessionKeys: List<String> = emptyList()
 
@@ -463,6 +478,12 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 if (url != null && url.contains("ticket=ST-")) {
                     AuthManager.markLoggedIn(this@SportsWebActivity)
                 }
+                // 新页面开始：平台自己的第一个接口请求还没发出去，localStorage 里
+                // 很可能还是上一轮的旧 token。这里清掉，等页面真正发出请求再抓。
+                networkAuth = null
+                networkUserId = null
+                networkAuthAt = 0L
+                authWaits = 0
                 // 不再往页面里注入 XHR/fetch 补丁：请求头里的 token 由
                 // shouldInterceptRequest 原生拿到，改写页面的 XHR 反而会打断登录跳转。
             }
@@ -716,6 +737,14 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                     webVpnIdleChecks += 1
                     if (webVpnIdleChecks >= 8) {
                         webVpnIdleChecks = 0
+                        // 以前这里无条件重新加载入口：页面只要没落在 /mobilenew，
+                        // 就每 12 秒重载一次，平台 token 跟着反复刷新，原生请求
+                        // 永远赶在刚失效的那一刻。现在最多重载两次，之后停手。
+                        if (sessionAccepted || targetReloads >= 2) {
+                            showStatus("页面没有停在体育平台，点右上角刷新重试")
+                            return@postDelayed
+                        }
+                        targetReloads += 1
                         targetRequested = false
                         loadTarget()
                     } else {
@@ -749,7 +778,15 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     }
 
     private fun captureOrWait() {
-        if (finished) return
+        if (finished || sessionAccepted) return
+        // 平台页面上第一次取 token 时，先等它自己发出接口请求。
+        // 直接读 localStorage 拿到的是上一轮登录留下的旧值，探活必然 abnormal=TIMEOUT。
+        if (networkAuthAt == 0L && authWaits < 15) {
+            authWaits += 1
+            showStatus("正在等平台完成登录…")
+            webView.postDelayed({ captureOrWait() }, 500)
+            return
+        }
         if (captureAttempts >= 60) {
             showStatus(
                 if (loginMode) "登录没有完成，请点右上角刷新后重试。"
@@ -777,32 +814,68 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
 
     /**
      * 平台 localStorage 里可能还是上一次的旧 token；先让平台自己验一次再保存。
-     * 以前抓到什么就存什么，校园跑页一回来原生请求就报 TIMEOUT，显示「登录已过期」，
-     * 要反复进出等平台把新 token 写回去才正常。
+     *
+     * 探活必须真的拿到 findExeRule 的 status=PASS 才算连通。以前只区分
+     * true / false，网络超时、base 猜错返回 HTML 这类“没问出结果”也会走到
+     * 保存 + 显示「已连接体育平台」，于是界面看着连上了，原生请求却一直失败。
      */
     private fun acceptSession(session: SessionCapture) {
         lifecycleScope.launch {
-            val usable = SportsRepository.verify(
+            val probe = SportsRepository.probe(
                 this@SportsWebActivity,
                 token = session.token,
                 userId = session.userId,
                 apiBase = session.apiBase
             )
             if (finished) return@launch
-            if (usable == false) {
-                showStatus(
-                    if (loginMode) "等待平台登录完成…"
-                    else "登录后会自动进入体质测评"
-                )
-                webView.postDelayed({ captureOrWait() }, 1_200)
+            if (probe.state == SportsProbeState.REJECTED) {
+                // 平台明说 token 过期（abnormal=TIMEOUT / 401 / 403）。
+                // 页面本身往往已经登录好了，只是我们手里这份 token 是旧的，
+                // 所以不能整页重载——那等于把用户已经进去的页面又踢一遍。
+                // 这里只把缓存清掉，等平台自己下一次请求，再抓一遍。
+                probeFailures += 1
+                if (probeFailures >= 12) {
+                    showStatus("平台登录态过期，请点右上角刷新后重试")
+                    return@launch
+                }
+                tokenStale = true
+                networkAuth = null
+                networkAuthAt = 0L
+                captureAttempts = 0
+                authWaits = 0
+                val gap = if (probeFailures <= 3) 800L else 4_000L
+                showStatus("平台说登录态过期，正在重新抓取…")
+                webView.postDelayed({ captureOrWait() }, gap)
                 return@launch
             }
+            if (probe.state != SportsProbeState.OK) {
+                probeFailures += 1
+                val detail = probe.detail.take(72)
+                if (probeFailures >= 4) {
+                    // 不再无限重试：把真实原因留在屏幕上和诊断里，等用户手动刷新。
+                    showStatus("连不上平台接口：$detail")
+                    return@launch
+                }
+                showStatus(
+                    if (probe.state == SportsProbeState.REJECTED) {
+                        "等待平台登录完成…（$detail）"
+                    } else {
+                        "平台接口暂时没响应：$detail"
+                    }
+                )
+                webView.postDelayed({ captureOrWait() }, 2_500)
+                return@launch
+            }
+            probeFailures = 0
+            // 存探活成功的那一对 base / userId，不要存刚刚猜的那一份。
             SportsSessionStore.save(
                 this@SportsWebActivity,
                 token = session.token,
-                userId = session.userId,
-                apiBase = session.apiBase
+                userId = probe.userId,
+                apiBase = probe.apiBase
             )
+            sessionAccepted = true
+            tokenStale = false
             if (loginMode) {
                 setResult(RESULT_OK)
                 finish()
@@ -849,14 +922,17 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     }
 
     private fun reloadForRouteIfNeeded() {
-        if (loginMode || targetReloads >= 2) return
+        if (loginMode || targetReloads >= 2 || routeReloaded) return
         val current = webView.url.orEmpty()
         // 官方入口登录完就落在 /mobilenew/#/index，这就是体育平台，不要再加载一次。
         if (current.contains("/mobilenew")) return
+        // 已经在平台页里（哪怕 hash 还没切过去），也不再整页重载。
+        if (isPlatformPage(current)) return
         val hash = path.substringAfter("#", "")
         if (hash.isBlank()) return
         if (current.contains("#$hash")) return
         targetReloads += 1
+        routeReloaded = true
         loadTarget()
     }
 
@@ -875,7 +951,8 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             if (userId.isBlank()) userId = userIdFromToken(token).orEmpty()
             if (userId.isBlank()) userId = AuthManager.studentNumber(this).orEmpty()
             if (userId.isBlank()) userId = AuthManager.userId(this).orEmpty()
-            val apiBase = networkApiBase?.takeIf { it.isNotBlank() }
+            val apiBase = networkApiPathBase?.takeIf { it.isNotBlank() }
+                ?: networkApiBase?.takeIf { it.isNotBlank() }
                 ?: json.optString("apiBase").trim().ifBlank { currentApiBase().orEmpty() }
             // token 是最关键的；userId 缺失时先保存，原生接口可以只靠 token/cookie 试一次。
             if (token.isBlank() || apiBase.isBlank()) null
@@ -905,7 +982,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
         if (userId.isBlank()) userId = userIdFromToken(token).orEmpty()
         if (userId.isBlank()) userId = AuthManager.studentNumber(this).orEmpty()
         if (userId.isBlank()) userId = AuthManager.userId(this).orEmpty()
-        val apiBase = networkApiBase ?: currentApiBase() ?: return null
+        val apiBase = networkApiPathBase ?: networkApiBase ?: currentApiBase() ?: return null
         return SessionCapture(token, userId.orEmpty(), apiBase)
     }
 
@@ -960,6 +1037,15 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             val exerciseIndex = cleanUrl.indexOf("/extExercise")
             val mobileNewIndex = cleanUrl.indexOf("/mobilenew")
             val mobileIndex = cleanUrl.indexOf("/mobile")
+            // 页面真的在请求 findExeRule 时，把它的前缀完整记下来：
+            // 原生接口一直报“非 JSON 响应”，说明我们拼的地址和页面用的不是同一个。
+            if (exerciseIndex >= 0 && networkApiPathBase == null) {
+                networkApiPathBase = cleanUrl.substring(0, exerciseIndex + 1)
+                Diagnostics.log(
+                    this,
+                    "体育平台接口前缀：${Diagnostics.safeUrl(networkApiPathBase).take(80)}"
+                )
+            }
             networkApiBase = when {
                 // 页面实际用的是 mobilenew；先把它的真实 base 记下来。
                 mobileNewIndex >= 0 -> cleanUrl.substring(0, mobileNewIndex) + "/mobilenew/"
@@ -973,11 +1059,15 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 if (value.isBlank()) continue
                 if (name == "authorization" || name == "tokenmobile" || name == "token") {
                     networkAuth = value.trim()
+                    networkAuthAt = System.currentTimeMillis()
                 }
                 if (name == "cookie") {
                     val token = cookieValue(value, listOf("tokenmobile", "token", "accesstoken"))
                     val uid = cookieValue(value, listOf("userid", "uid", "studentid"))
-                    if (token.isNotBlank()) networkAuth = token
+                    if (token.isNotBlank()) {
+                        networkAuth = token
+                        networkAuthAt = System.currentTimeMillis()
+                    }
                     if (uid.isNotBlank()) networkUserId = uid
                 }
             }
@@ -1025,8 +1115,11 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
         }
     }
 
+    private fun eventLabel(): String =
+        if (path == SportsPlatform.PATH_RUN) "校园跑" else "体质测评"
+
     private fun showStatus(message: String) {
-        if (statusText.text != message) Diagnostics.log(this, "体质测评：$message")
+        if (statusText.text != message) Diagnostics.log(this, "${eventLabel()}：$message")
         statusText.text = message
         statusText.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
         progressBar.visibility = View.GONE

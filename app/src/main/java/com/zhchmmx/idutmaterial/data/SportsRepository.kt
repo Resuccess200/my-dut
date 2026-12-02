@@ -2,8 +2,11 @@ package com.zhchmmx.idutmaterial.data
 
 import android.content.Context
 import android.webkit.CookieManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -36,10 +39,28 @@ class SportsSessionMissingException : Exception("需要登录体育平台")
 /**
  * [strong] 为 true 表示平台明确说了 token 无效（abnormal: TIMEOUT / 401 / 403）；
  * 为 false 只是一次没拿到 JSON（例如 base 猜错回了 HTML），不能据此断定 token 过期。
+ * [detail] 是给诊断面板看的原始原因（HTTP 码、abnormal 头、异常文本）。
  */
-class SportsAuthExpiredException(val strong: Boolean = true) : Exception("体育平台登录已过期")
-class SportsNetworkException : Exception("体育平台暂时不可用")
-class SportsServerException : Exception("体育平台返回异常")
+class SportsAuthExpiredException(
+    val strong: Boolean = true,
+    val detail: String = ""
+) : Exception("体育平台登录已过期" + detail.suffix())
+class SportsNetworkException(val detail: String = "") :
+    Exception("体育平台暂时不可用" + detail.suffix())
+class SportsServerException(val detail: String = "") :
+    Exception("体育平台返回异常" + detail.suffix())
+
+private fun String.suffix(): String = if (isBlank()) "" else "：$this"
+
+/** 探活结果：只有真正拿到 findExeRule 的 PASS 才算 OK。 */
+enum class SportsProbeState { OK, REJECTED, UNKNOWN }
+
+data class SportsProbe(
+    val state: SportsProbeState,
+    val detail: String,
+    val apiBase: String = "",
+    val userId: String = ""
+)
 
 object SportsRepository {
 
@@ -66,24 +87,84 @@ object SportsRepository {
     fun currentPeriodLabel(): String =
         if (LocalTime.now().hour < 12) "早操" else "晚操"
 
+    /** 最近一次取数/探活的真实原因，诊断面板直接读它。 */
+    @Volatile
+    var lastDiagnostic: String? = null
+        private set
+
+    private const val LOAD_TIMEOUT_MS = 30_000L
+    private const val MAX_PROBES = 6
+    private const val PROBE_GAP_MS = 400L
+
     suspend fun load(context: Context): CampusRunSnapshot = withContext(Dispatchers.IO) {
         val session = SportsSessionStore.get(context) ?: throw SportsSessionMissingException()
+        val attempts = mutableListOf<String>()
+        val snapshot = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+            try {
+                // 快路径：上次成功的 base + userId 直接打一次，正常情况一条请求就够。
+                // 以前每轮轮询都跑 4×4 的矩阵，等于每半分钟往平台打十几发，
+                // 平台很容易当成异常流量，abnormal=TIMEOUT / 302 多半就是这么来的。
+                loadAt(session)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                attempts += "快路径(${shortBase(session.apiBase)})${reason(e)}"
+                // 慢路径：确认失败才展开候选，最多 6 次，每次之间留 400ms 间隔。
+                loadAttempts(context, session, attempts)
+            }
+        }
+        if (snapshot != null) return@withContext snapshot
+        val detail = attempts.takeLast(4).joinToString("；").ifBlank { "一次请求都没发出去" }
+        lastDiagnostic = "整体超时 ${LOAD_TIMEOUT_MS / 1000}s｜$detail"
+        throw SportsNetworkException("整体超时 ${LOAD_TIMEOUT_MS / 1000}s")
+    }
+
+    private suspend fun loadAttempts(
+        context: Context,
+        session: SportsSession,
+        attempts: MutableList<String>
+    ): CampusRunSnapshot {
         var lastError: Exception? = null
-        val userIds = candidateUserIds(context, session.userId)
-        for (base in candidateBases(session.apiBase)) {
-            for (userId in userIds) {
+        var probes = 0
+        candidates@ for (base in candidateBases(session.apiBase)) {
+            for (userId in candidateUserIds(context, session.userId)) {
+                if (probes >= MAX_PROBES) break@candidates
+                probes += 1
                 try {
                     val attempt = session.copy(apiBase = base, userId = userId)
                     val snapshot = loadAt(attempt)
                     // 用真正成功的 base / userId 回写，下一次不用再猜。
                     SportsSessionStore.save(context, session.token, userId, base)
-                    return@withContext snapshot
+                    lastDiagnostic = "成功 ${shortBase(base)}｜uid=${userId.ifBlank { "-" }}"
+                    return snapshot
                 } catch (e: Exception) {
                     lastError = e
+                    attempts += "${shortBase(base)}｜${userId.ifBlank { "-" }}｜${reason(e)}"
+                    // 这个 base 明确拒绝 token，换 uid 也没用，直接试下一个 base。
+                    if (e is SportsAuthExpiredException && e.strong) break
+                    delay(PROBE_GAP_MS)
                 }
             }
         }
-        throw lastError ?: SportsServerException()
+        lastDiagnostic = "全部失败｜" + attempts.takeLast(4).joinToString("；")
+        throw lastError ?: SportsServerException("没有可用的接口地址")
+    }
+
+    private fun reason(e: Exception): String = when (e) {
+        is SportsAuthExpiredException -> "鉴权(${e.detail.ifBlank { if (e.strong) "被拒绝" else "非 JSON" }})"
+        is SportsNetworkException -> "网络(${e.detail.ifBlank { "不可达" }})"
+        is SportsServerException -> "服务端(${e.detail.ifBlank { "异常" }})"
+        else -> e.javaClass.simpleName
+    }
+
+    private fun shortBase(base: String): String {
+        val kind = if (base.startsWith(SportsPlatform.WEBVPN_ORIGIN)) "vpn" else "直连"
+        val leaf = when {
+            base.endsWith("/mobilenew/") -> "mobilenew"
+            base.endsWith("/mobile/") -> "mobile"
+            else -> "root"
+        }
+        return "$kind-$leaf"
     }
 
     private suspend fun loadAt(session: SportsSession): CampusRunSnapshot {
@@ -240,44 +321,63 @@ object SportsRepository {
      * 平台 localStorage 里可能残留上一次的旧 token，平台自己还没刷新时我们抢先抓走，
      * 原生请求就会报「登录已过期」。返回 true = 可用，false = 平台明确拒绝，null = 没问出结果。
      */
-    suspend fun verify(
+    suspend fun probe(
         context: Context,
         token: String,
         userId: String,
         apiBase: String
-    ): Boolean? = withContext(Dispatchers.IO) {
+    ): SportsProbe = withContext(Dispatchers.IO) {
         val session = SportsSession(token, userId, apiBase)
         val userIds = candidateUserIds(context, userId)
         var rejected = false
+        val attempts = mutableListOf<String>()
         for (base in candidateBases(apiBase)) {
             for (uid in userIds) {
                 val attempt = session.copy(apiBase = base, userId = uid)
                 try {
-                    post(
+                    val json = post(
                         attempt,
                         RULE_PATH,
                         mapOf("userId" to uid),
                         cookieHeader(attempt)
                     )
-                    return@withContext true
+                    val status = json.optString("status")
+                    if (status == "PASS") {
+                        val detail = "findExeRule 正常｜${shortBase(base)}｜uid=${uid.ifBlank { "-" }}"
+                        lastDiagnostic = detail
+                        return@withContext SportsProbe(SportsProbeState.OK, detail, base, uid)
+                    }
+                    // 能连通但业务上没通过，不能当成“已连接”。
+                    attempts += "${shortBase(base)}｜${uid.ifBlank { "-" }}｜status=$status"
                 } catch (e: SportsAuthExpiredException) {
                     if (e.strong) rejected = true
-                } catch (_: Exception) {
+                    attempts += "${shortBase(base)}｜${uid.ifBlank { "-" }}｜${reason(e)}"
+                    if (e.strong) break
+                } catch (e: Exception) {
                     // 网络 / 服务端问题，换下一个候选继续问。
+                    attempts += "${shortBase(base)}｜${uid.ifBlank { "-" }}｜${reason(e)}"
                 }
             }
         }
-        if (rejected) false else null
+        val detail = attempts.takeLast(3).joinToString("；").ifBlank { "没有发出请求" }
+        lastDiagnostic = "探活失败｜$detail"
+        SportsProbe(
+            state = if (rejected) SportsProbeState.REJECTED else SportsProbeState.UNKNOWN,
+            detail = detail
+        )
     }
 
     private fun candidateUserIds(context: Context, saved: String): List<String> {
         val values = listOf(
             saved,
-            AuthManager.userId(context).orEmpty(),
             AuthManager.studentNumber(context).orEmpty(),
-            ""
-        )
-        return values.map { it.trim() }.distinct()
+            AuthManager.userId(context).orEmpty()
+        ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        // 页面偶尔会抓到一个像 1 这种碎片，先试学号 / 站内 id（都是长数字），
+        // 短值放最后，免得每轮都先白白打几发。
+        val plausible = values.filter { it.length >= 4 }
+        val others = values.filter { it.length < 4 }
+        return (plausible + others + "").distinct()
     }
 
     private fun pickActive(amDel: JSONObject?, pmDel: JSONObject?): JSONObject? {
@@ -463,14 +563,14 @@ object SportsRepository {
         val connection = try {
             (URL(session.apiBase + path).openConnection() as HttpURLConnection)
         } catch (e: Exception) {
-            throw SportsNetworkException()
+            throw SportsNetworkException("地址非法 ${session.apiBase}$path")
         }
 
         try {
             connection.requestMethod = "POST"
             connection.doOutput = true
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 8_000
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             val rawToken = session.token.trim().removePrefix("Bearer ").trim()
@@ -496,22 +596,28 @@ object SportsRepository {
             }
 
             val abnormal = connection.getHeaderField("abnormal")
-            if (abnormal == "TIMEOUT") throw SportsAuthExpiredException()
+            if (abnormal == "TIMEOUT") throw SportsAuthExpiredException(true, "abnormal=TIMEOUT")
 
             val code = connection.responseCode
             if (code in 300..399 || code == 401 || code == 403) {
-                throw SportsAuthExpiredException()
+                throw SportsAuthExpiredException(true, "HTTP $code")
             }
-            if (code !in 200..299) throw SportsServerException()
+            if (code !in 200..299) throw SportsServerException("HTTP $code")
 
-            val text = (connection.inputStream ?: throw SportsServerException())
+            val text = (connection.inputStream ?: throw SportsServerException("无响应体"))
                 .bufferedReader(Charsets.UTF_8)
                 .use { it.readText() }
-            if (text.trimStart().startsWith("<")) throw SportsAuthExpiredException(strong = false)
+            if (text.trimStart().startsWith("<")) {
+                // 到底是网关登录页、平台 404 兜底页还是别的，只有看了才知道。
+                throw SportsAuthExpiredException(
+                    strong = false,
+                    detail = "返回 HTML：" + htmlHint(text)
+                )
+            }
             return try {
                 JSONObject(text)
             } catch (e: Exception) {
-                throw SportsServerException()
+                throw SportsServerException("非 JSON 响应")
             }
         } catch (e: SportsAuthExpiredException) {
             throw e
@@ -520,10 +626,24 @@ object SportsRepository {
         } catch (e: SportsServerException) {
             throw e
         } catch (e: IOException) {
-            throw SportsNetworkException()
+            throw SportsNetworkException(e.message ?: e.javaClass.simpleName)
         } finally {
             connection.disconnect()
         }
+    }
+
+    /** 从 HTML 里抠出标题和开头几十个字，够判断这是登录页还是 404 兜底页。 */
+    private fun htmlHint(html: String): String {
+        val title = Regex("<title[^>]*>(.*?)</title>", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)?.trim()
+        val text = html
+            .replace(Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("<style[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val head = if (!title.isNullOrBlank()) "标题=$title " else ""
+        return (head + text.take(60)).trim().ifBlank { "无内容" }
     }
 
     private fun number(value: String?): Int? =
