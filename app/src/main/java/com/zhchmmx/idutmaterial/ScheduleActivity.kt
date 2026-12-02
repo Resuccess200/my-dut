@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.ModuleCatalog
 import com.zhchmmx.idutmaterial.data.ScheduleRepository
 import com.zhchmmx.idutmaterial.ui.ScheduleScreen

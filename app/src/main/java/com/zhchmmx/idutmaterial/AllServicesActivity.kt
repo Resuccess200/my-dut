@@ -28,7 +28,6 @@ import com.zhchmmx.idutmaterial.ui.AllServicesScreen
 import com.zhchmmx.idutmaterial.ui.AllServicesUiState
 import com.zhchmmx.idutmaterial.ui.theme.IdutTheme
 import kotlinx.coroutines.launch
-import android.net.Uri
 
 /**
  * 独立于 ModuleCatalog 的“全部服务”页。

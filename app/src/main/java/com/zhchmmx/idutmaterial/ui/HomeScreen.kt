@@ -46,7 +46,6 @@ import androidx.activity.ComponentActivity
 import com.zhchmmx.idutmaterial.data.CampusModule
 import com.zhchmmx.idutmaterial.data.CardRepository
 import com.zhchmmx.idutmaterial.data.ExamData
-import com.zhchmmx.idutmaterial.data.ExamRecord
 import com.zhchmmx.idutmaterial.data.HomeShortcutStore
 import com.zhchmmx.idutmaterial.data.ModuleCatalog
 import com.zhchmmx.idutmaterial.data.NetworkRepository

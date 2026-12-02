@@ -12,7 +12,6 @@ import com.zhchmmx.idutmaterial.data.ExamRecord
 import com.zhchmmx.idutmaterial.data.ScheduleRepository
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -20,7 +19,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 /**

@@ -13,10 +13,15 @@ android {
         targetSdk = 34
         // CI（.github/workflows/release.yml）按 tag 算出 versionCode = 主*10000 + 次*100 + 修，
         // 本地出包必须用同一套算法，否则本地包号比线上小，装不上去。
-        versionCode = 10739
-        versionName = "1.7.39"
+        versionCode = 10741
+        versionName = "1.7.41"
 
         resourceConfigurations += listOf("zh", "en")
+
+        // 只打真机用得到的架构：x86/x86_64 只有模拟器需要，白白占 11 MB。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -85,7 +90,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.google.android.material:material:1.12.0")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // 只用它生成虚拟卡二维码，扫码已经换成 CameraX + ML Kit
+    implementation("com.google.zxing:core:3.4.1")
 
     // 扫码：CameraX 取景 + ML Kit 离线条码识别（内置模型，不依赖 GMS）
     implementation("androidx.camera:camera-core:1.4.2")

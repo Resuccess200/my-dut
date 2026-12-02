@@ -52,8 +52,7 @@ import java.util.concurrent.TimeUnit
  *
  * 旧实现走的是 ZXing 的 Camera1 + 全帧暴力解码，扫屏幕上偏小、带反光的码
  * 命中率很差（画面很清晰也经常一分钟解不出来）。ML Kit 对低对比度、
- * 屏幕摩尔纹、轻微模糊的容错明显更好，所以这里整体换掉，旧的
- * PortraitCaptureActivity 保留作兜底。
+ * 屏幕摩尔纹、轻微模糊的容错明显更好，所以这里整体换掉。
  *
  * 识别结果通过 [EXTRA_RESULT] 回传，[EXTRA_FORMAT] 是码制名。
  */

@@ -1,7 +1,6 @@
 package com.zhchmmx.idutmaterial.web
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -271,16 +270,12 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     private var networkApiPathBase: String? = null
     /** 页面自己最后一次请求带出的 Authorization 的时间戳；0 表示这个页面还没发过请求。 */
     private var networkAuthAt = 0L
-    /** 平台明确说 token 过期了，localStorage 里还是那份旧的，不能再拿来探活。 */
-    private var tokenStale = false
     private var authWaits = 0
     /** 真的拿到 findExeRule PASS 后置位；之后不再重复抓会话、不再重载页面。 */
     private var sessionAccepted = false
     private var probeFailures = 0
     /** 为了切到目标路由，最多重载一次。 */
     private var routeReloaded = false
-    private var lastStorageKeys: List<String> = emptyList()
-    private var lastSessionKeys: List<String> = emptyList()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -838,7 +833,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                     showStatus("平台登录态过期，请点右上角刷新后重试")
                     return@launch
                 }
-                tokenStale = true
                 networkAuth = null
                 networkAuthAt = 0L
                 captureAttempts = 0
@@ -875,7 +869,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
                 apiBase = probe.apiBase
             )
             sessionAccepted = true
-            tokenStale = false
             if (loginMode) {
                 setResult(RESULT_OK)
                 finish()
@@ -942,8 +935,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             val value = JSONTokener(raw).nextValue()
             val text = value as? String ?: raw
             val json = JSONObject(text)
-            lastStorageKeys = readKeys(json.optJSONArray("localKeys"))
-            lastSessionKeys = readKeys(json.optJSONArray("sessionKeys"))
             // 优先用本次页面请求真正带出去的 token；localStorage 里的可能是上一次登录留下的旧值。
             val token = networkAuth.orEmpty().trim().ifBlank { json.optString("token").trim() }
             var userId = json.optString("userId").trim()
@@ -960,13 +951,6 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun readKeys(array: org.json.JSONArray?): List<String> {
-        if (array == null) return emptyList()
-        return (0 until array.length())
-            .mapNotNull { array.optString(it).takeIf { key -> key.isNotBlank() } }
-            .take(40)
     }
 
     /**

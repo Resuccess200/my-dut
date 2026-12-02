@@ -4,7 +4,7 @@
 
 课表、考试安排、玉兰卡余额和校园跑状态使用原生 Compose 界面；成绩查询、智慧图书馆、办事大厅、体质测评等**原样承载学校业务网页**。原生部分负责 Material Design 外壳、导航、登录态和 WebView 体验——数据始终来自学校系统。
 
-> 当前版本：1.7.39；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
+> 当前版本：1.7.41；包名保持 `com.zhchmmx.idutmaterial`，可直接覆盖安装。
 
 > 版本号统一按 `MAJOR.MINOR.PATCH`：
 > `MAJOR` 用于架构/交互大改，`MINOR` 用于新增功能模块或一批功能，`PATCH` 只用于修 bug、文案和小调整。`versionCode` 每次发版只加 1。
@@ -52,6 +52,17 @@
 ---
 
 ## 二、两版之间修了什么（v1.0.0 → v1.7.1）
+
+### 0. v1.7.41：裁掉模拟器架构，包体瘦身
+
+- 只打包 `arm64-v8a` 和 `armeabi-v7a` 两个真机架构，去掉只有模拟器用得上的 `x86`、`x86_64`。
+- 安装包从 34 MB 降到 22 MB 左右，功能无任何改动。
+
+### 0. v1.7.40：清理冗余代码
+
+- 删掉已经被 ScanActivity 取代的 `PortraitCaptureActivity`，以及只为它存在的 `zxing-android-embedded` 依赖（生成二维码改用 `zxing core`）。
+- 删掉只写不读的 `tokenStale`、`lastStorageKeys`、`lastSessionKeys`/`readKeys`，和没被调用的 `MessageContent.preview()`、`CampusRunNotifications.clock()`。
+- 清掉 19 个文件里 29 处失效 import。本轮不改任何功能。
 
 ### 0. v1.7.39：消息正文结构化展示
 

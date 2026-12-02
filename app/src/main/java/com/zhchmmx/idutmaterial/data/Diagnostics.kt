@@ -13,7 +13,6 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -131,12 +130,12 @@ object Diagnostics {
 object DebugOverlay {
 
     private const val TAG_VIEW = "idut_diag_button"
-    private val SKIP = listOf("PortraitCaptureActivity")
 
     fun attach(activity: Activity) {
         if (!Diagnostics.enabled(activity)) return
         val name = activity.javaClass.simpleName
-        if (name in SKIP || name.contains("Scan") || name.contains("Camera")) return
+        // 扫码页整页是相机取景，挂按钮没意义。
+        if (name.contains("Scan") || name.contains("Camera")) return
         val root = activity.window?.decorView as? android.view.ViewGroup ?: return
         if (root.findViewWithTag<View>(TAG_VIEW) != null) return
 

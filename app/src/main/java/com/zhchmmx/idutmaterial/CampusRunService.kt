@@ -13,7 +13,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.zhchmmx.idutmaterial.data.CampusRunSnapshot
 import com.zhchmmx.idutmaterial.data.SportsAuthExpiredException
 import com.zhchmmx.idutmaterial.data.SportsNetworkException
 import com.zhchmmx.idutmaterial.data.SportsRepository

@@ -219,13 +219,6 @@ object CampusRunNotifications {
         snapshot.period?.let { append(it) }
     }
 
-    private fun clock(timestamp: Long): String = try {
-        DateTimeFormatter.ofPattern("HH:mm:ss")
-            .format(Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()))
-    } catch (_: Exception) {
-        ""
-    }
-
     fun formatCountdown(seconds: Int): String {
         val safe = seconds.coerceAtLeast(0)
         return "%02d:%02d".format(safe / 60, safe % 60)

@@ -2,7 +2,6 @@ package com.zhchmmx.idutmaterial.data
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.content.FileProvider
 import com.zhchmmx.idutmaterial.BuildConfig
 import kotlinx.coroutines.CoroutineScope

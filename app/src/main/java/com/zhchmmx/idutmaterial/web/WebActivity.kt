@@ -57,7 +57,6 @@ import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.SessionRefresher
 import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.WhistleHttp
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -720,8 +719,8 @@ class WebActivity : ComponentActivity(), Diagnosable {
             }
             pendingScanCommandId = commandId
             pendingScanWebView = target
-            // 取景页换成 CameraX + ML Kit：屏幕上的码、带反光的码、偏小的码，
-            // 命中率比 ZXing 那套暴力解码高得多。旧页 PortraitCaptureActivity 保留兜底。
+            // 取景页用 CameraX + ML Kit：屏幕上的码、带反光的码、偏小的码，
+            // 命中率比 ZXing 那套暴力解码高得多。
             try {
                 scanLauncher.launch(Intent(this@WebActivity, ScanActivity::class.java))
             } catch (_: Exception) {

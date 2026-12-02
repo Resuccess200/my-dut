@@ -46,16 +46,6 @@ object MessageContent {
         }.getOrDefault(emptyList())
     }
 
-    /** 列表页的摘要：优先正文，其次标题，都没有就回退提示语。 */
-    fun preview(raw: String): String {
-        val blocks = parse(raw)
-        if (blocks.isEmpty()) return ""
-        val block = blocks.firstOrNull { it.description.isNotBlank() }
-            ?: blocks.firstOrNull { it.title.isNotBlank() }
-            ?: return ""
-        return block.description.ifBlank { "" }
-    }
-
     /** 第一条带原文链接的地址。 */
     fun primaryUrl(raw: String): String =
         parse(raw).firstOrNull { it.url.isNotBlank() }?.url.orEmpty()
