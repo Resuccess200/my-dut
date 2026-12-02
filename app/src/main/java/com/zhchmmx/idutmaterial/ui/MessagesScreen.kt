@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +69,8 @@ import androidx.core.content.ContextCompat
 import com.zhchmmx.idutmaterial.data.CampusMessage
 import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.MessageAuthMissingException
+import com.zhchmmx.idutmaterial.data.MessageBlock
+import com.zhchmmx.idutmaterial.data.MessageContent
 import com.zhchmmx.idutmaterial.data.MessageFeed
 import com.zhchmmx.idutmaterial.data.MessageRepository
 import com.zhchmmx.idutmaterial.openWeb
@@ -221,7 +227,19 @@ fun MessagesScreen(
                             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
                         )
                     }
-                    MessageCard(message = message, onClick = { selectedMessage = message })
+                    MessageCard(
+                        message = message,
+                        onClick = {
+                            // 结构化正文里带原文链接的，直接打开原文；
+                            // 只有标题 / 正文 / 图片的，才进详情面板。
+                            val url = MessageContent.primaryUrl(message.content)
+                            if (url.isNotBlank()) {
+                                openWeb(context, url, message.title)
+                            } else {
+                                selectedMessage = message
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -329,6 +347,15 @@ private fun EmptyMessages(error: String?) {
 
 @Composable
 private fun MessageCard(message: CampusMessage, onClick: () -> Unit) {
+    // 正文可能是 [{"title":..,"url":..}] 这种 JSON 串，列表里只取其中一句做摘要。
+    val blocks = remember(message.content) { MessageContent.parse(message.content) }
+    val preview = remember(blocks, message.content) {
+        when {
+            blocks.isEmpty() -> plainText(message.content)
+            else -> blocks.firstOrNull { it.description.isNotBlank() }?.description
+                ?: "点击查看原文"
+        }
+    }
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -386,10 +413,10 @@ private fun MessageCard(message: CampusMessage, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (message.content.isNotBlank()) {
+                if (preview.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = plainText(message.content),
+                        text = preview,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -425,8 +452,14 @@ private fun MessageDetailSheet(message: CampusMessage, onDismiss: () -> Unit) {
     var detail by remember(message.id) { mutableStateOf(message) }
     var loading by remember(message.id) { mutableStateOf(message.content.isBlank()) }
     var detailError by remember(message.id) { mutableStateOf<String?>(null) }
-    val links = remember(detail.content) {
-        Regex("https?://[^\\s<>\\\"']+").findAll(detail.content).map { it.value }.toList()
+    val blocks = remember(detail.content) { MessageContent.parse(detail.content) }
+    // 结构化正文里的链接已经渲染成按钮，不用再按正则抓一遍。
+    val links = remember(detail.content, blocks) {
+        if (blocks.isNotEmpty()) {
+            emptyList<String>()
+        } else {
+            Regex("https?://[^\\s<>\"']+").findAll(detail.content).map { it.value }.toList()
+        }
     }
 
     LaunchedEffect(message.id) {
@@ -531,6 +564,17 @@ private fun MessageDetailSheet(message: CampusMessage, onDismiss: () -> Unit) {
                     )
                 }
 
+                blocks.isNotEmpty() -> {
+                    blocks.forEachIndexed { index, block ->
+                        if (index > 0) Spacer(Modifier.height(18.dp))
+                        StructuredBlock(
+                            block = block,
+                            messageTitle = detail.title,
+                            onOpenUrl = { url -> openWeb(context, url, detail.title) }
+                        )
+                    }
+                }
+
                 else -> {
                     SelectionContainer {
                         Text(
@@ -576,6 +620,74 @@ private fun hasNotificationPermission(context: android.content.Context): Boolean
         context,
         Manifest.permission.POST_NOTIFICATIONS
     ) == PackageManager.PERMISSION_GRANTED
+}
+
+@Composable
+private fun StructuredBlock(
+    block: MessageBlock,
+    messageTitle: String,
+    onOpenUrl: (String) -> Unit
+) {
+    Column {
+        // 块标题和消息标题一样就不重复显示。
+        if (block.title.isNotBlank() && block.title != messageTitle) {
+            Text(
+                text = block.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        if (block.description.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    text = plainText(block.description),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
+        }
+        if (block.picUrl.isNotBlank()) {
+            if (block.description.isNotBlank()) Spacer(Modifier.height(10.dp))
+            RemoteImage(url = block.picUrl)
+        }
+        if (block.url.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { onOpenUrl(block.url) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("查看原文")
+            }
+        }
+    }
+}
+
+/** 正文里带学校图床图片时的简易加载：带上 Cookie 请求，失败就不显示。 */
+@Composable
+private fun RemoteImage(url: String) {
+    var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(url) {
+        bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 12_000
+                android.webkit.CookieManager.getInstance().getCookie(url)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { connection.setRequestProperty("Cookie", it) }
+                connection.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        }
+    }
+    val image = bitmap ?: return
+    Image(
+        bitmap = image.asImageBitmap(),
+        contentDescription = null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp)),
+        contentScale = ContentScale.FillWidth
+    )
 }
 
 private fun plainText(raw: String): String {
