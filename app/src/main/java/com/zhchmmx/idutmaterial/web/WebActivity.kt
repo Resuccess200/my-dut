@@ -48,9 +48,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.zxing.DecodeHintType
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.google.android.material.button.MaterialButton
 import com.zhchmmx.idutmaterial.R
 import com.zhchmmx.idutmaterial.VirtualCardActivity
@@ -128,13 +125,17 @@ class WebActivity : ComponentActivity(), Diagnosable {
         }
 
     private val scanLauncher =
-        registerForActivityResult(ScanContract()) { result ->
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val commandId = pendingScanCommandId
             val target = pendingScanWebView
             pendingScanCommandId = null
             pendingScanWebView = null
             if (commandId.isNullOrBlank() || target == null) return@registerForActivityResult
-            val contents = result.contents
+            val contents = if (result.resultCode == RESULT_OK) {
+                result.data?.getStringExtra(ScanActivity.EXTRA_RESULT)
+            } else {
+                null
+            }
             if (!contents.isNullOrBlank()) {
                 // 官方 ScanQRCodeCommand 对扫码结果的处理：先把换行、制表符和反斜杠
                 // 手动转义，再整体做一次 URLEncoder.encode。H5 收到后按原样解一次，
@@ -719,26 +720,10 @@ class WebActivity : ComponentActivity(), Diagnosable {
             }
             pendingScanCommandId = commandId
             pendingScanWebView = target
-            val options = ScanOptions().apply {
-                // 玉兰卡机具上是二维码，少数水控/超市机具用 CODE_128。
-                // 不再用 ALL_CODE_TYPES：每帧少试十几种格式，识别明显更快。
-                setDesiredBarcodeFormats(
-                    ScanOptions.QR_CODE,
-                    ScanOptions.CODE_128,
-                    ScanOptions.EAN_13
-                )
-                setPrompt("将机具上的二维码放入框内，即可自动识别")
-                setBeepEnabled(true)
-                // 和竖屏取景页保持一致，避免相机预览方向与 Activity 方向错位。
-                setOrientationLocked(true)
-                setBarcodeImageEnabled(false)
-                // 小码和斜着扫的情况，靠 TRY_HARDER 多试几轮解码。
-                addExtra(DecodeHintType.TRY_HARDER.name, true)
-                addExtra(DecodeHintType.CHARACTER_SET.name, "UTF-8")
-                setCaptureActivity(PortraitCaptureActivity::class.java)
-            }
+            // 取景页换成 CameraX + ML Kit：屏幕上的码、带反光的码、偏小的码，
+            // 命中率比 ZXing 那套暴力解码高得多。旧页 PortraitCaptureActivity 保留兜底。
             try {
-                scanLauncher.launch(options)
+                scanLauncher.launch(Intent(this@WebActivity, ScanActivity::class.java))
             } catch (_: Exception) {
                 pendingScanCommandId = null
                 pendingScanWebView = null

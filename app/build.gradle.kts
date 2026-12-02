@@ -11,8 +11,10 @@ android {
         applicationId = "com.zhchmmx.idutmaterial"
         minSdk = 26
         targetSdk = 34
-        versionCode = 77
-        versionName = "1.7.32"
+        // CI（.github/workflows/release.yml）按 tag 算出 versionCode = 主*10000 + 次*100 + 修，
+        // 本地出包必须用同一套算法，否则本地包号比线上小，装不上去。
+        versionCode = 10733
+        versionName = "1.7.33"
 
         resourceConfigurations += listOf("zh", "en")
     }
@@ -84,6 +86,13 @@ dependencies {
 
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // 扫码：CameraX 取景 + ML Kit 离线条码识别（内置模型，不依赖 GMS）
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

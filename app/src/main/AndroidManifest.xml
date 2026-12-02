@@ -109,6 +109,12 @@
             android:theme="@style/Theme.IdutMaterial" />
 
         <activity
+            android:name=".web.ScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.IdutMaterial" />
+
+        <activity
             android:name=".web.PortraitCaptureActivity"
             android:exported="false"
             android:screenOrientation="portrait"
