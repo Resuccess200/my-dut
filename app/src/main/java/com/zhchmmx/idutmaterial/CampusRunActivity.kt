@@ -337,8 +337,10 @@ private fun RunStatusCard(snapshot: CampusRunSnapshot?, error: String?) {
         error != null -> "暂时无法读取"
         else -> "读取中…"
     }
-    val green = Color(0xFF2E7D32)
-    val greenContainer = Color(0xFFE7F4E8)
+    // 完成态用绿色，但深色模式下不能还是浅绿底，否则整块卡片会发白
+    val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    val green = if (darkTheme) Color(0xFF8BD99A) else Color(0xFF2E7D32)
+    val greenContainer = if (darkTheme) Color(0xFF1B3323) else Color(0xFFE7F4E8)
     Card(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
@@ -677,6 +679,11 @@ private fun GuardRow(
     action: String,
     onClick: () -> Unit
 ) {
+    val doneGreen = if (androidx.compose.foundation.isSystemInDarkTheme()) {
+        Color(0xFF8BD99A)
+    } else {
+        Color(0xFF2E7D32)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -686,7 +693,7 @@ private fun GuardRow(
         Icon(
             imageVector = if (done) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
             contentDescription = null,
-            tint = if (done) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (done) doneGreen else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(10.dp))

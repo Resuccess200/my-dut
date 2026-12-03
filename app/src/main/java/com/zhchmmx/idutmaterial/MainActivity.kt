@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -219,8 +220,11 @@ private fun AppRoot(startTab: Int = 0) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -248,7 +252,7 @@ private fun AppRoot(startTab: Int = 0) {
             }
         }
     ) { innerPadding ->
-        Box(
+        com.zhchmmx.idutmaterial.ui.theme.AppBackground(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

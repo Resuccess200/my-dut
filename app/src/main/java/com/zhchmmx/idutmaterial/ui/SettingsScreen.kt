@@ -105,6 +105,18 @@ fun SettingsScreen(onBack: () -> Unit) {
         ) {
             item {
                 Text(
+                    "外观",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
+                AppearanceSettings(context)
+            }
+
+            item {
+                Text(
                     "提醒",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
