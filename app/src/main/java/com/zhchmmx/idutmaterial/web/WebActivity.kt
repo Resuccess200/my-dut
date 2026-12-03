@@ -115,6 +115,7 @@ class WebActivity : ComponentActivity(), Diagnosable {
     private var pendingScanCommandId: String? = null
     private var pendingScanWebView: WebView? = null
     private val geoPermission = WebGeoPermission(this)
+    private var geoInjectCount = 0
 
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -361,6 +362,17 @@ class WebActivity : ComponentActivity(), Diagnosable {
             userAgentString = if (desktopMode) DESKTOP_UA else mobileUserAgent()
         }
 
+        if (MapGeoScope.appliesTo(startUrl)) {
+            webView.addJavascriptInterface(
+                MapGeoBridge(
+                    activity = this,
+                    ensurePermission = { callback -> geoPermission.ensure(callback) },
+                    evaluate = { script -> webView.post { webView.evaluateJavascript(script, null) } }
+                ),
+                "IdutGeo"
+            )
+        }
+
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
@@ -379,6 +391,10 @@ class WebActivity : ComponentActivity(), Diagnosable {
                     diagLoads += 1
                     hideError()
                 }
+                if (MapGeoScope.appliesTo(url)) {
+                    geoInjectCount = 1
+                    view.evaluateJavascript(MapGeoScope.SCRIPT, null)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -391,6 +407,9 @@ class WebActivity : ComponentActivity(), Diagnosable {
                 // 不调用的话页面能发起 issueCommand，但回调回来时找不到处理函数，
                 // 表现就是“扫上了却没有任何反应”。
                 markWhistleReady(view)
+                if (MapGeoScope.appliesTo(url)) {
+                    view.evaluateJavascript(MapGeoScope.SCRIPT, null)
+                }
             }
 
             override fun onReceivedError(
@@ -429,6 +448,11 @@ class WebActivity : ComponentActivity(), Diagnosable {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                // 页面开始解析时再补一次，避免 onPageStarted 那次被新文档吞掉。
+                if (newProgress in 1..99 && geoInjectCount in 1..2 && MapGeoScope.appliesTo(view.url)) {
+                    geoInjectCount += 1
+                    view.evaluateJavascript(MapGeoScope.SCRIPT, null)
+                }
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {

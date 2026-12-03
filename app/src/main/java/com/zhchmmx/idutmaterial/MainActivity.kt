@@ -191,6 +191,9 @@ private fun AppRoot(startTab: Int = 0) {
                     putExtra(SportsWebActivity.EXTRA_TITLE, "体质测评")
                 }
             )
+        } else if (module.id == "campus_map") {
+            // 地图走自带入口，不碰原版服务；定位由 WebActivity 里的原生桥接管。
+            openWeb(context, module.url, module.name)
         } else if (module.isOfficial) {
             AuthManager.injectSession(context)
             val url = SportsPlatform.officialUrl(
