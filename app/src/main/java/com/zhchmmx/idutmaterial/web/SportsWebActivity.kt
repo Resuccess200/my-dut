@@ -11,6 +11,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -274,6 +275,7 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
     /** 真的拿到 findExeRule PASS 后置位；之后不再重复抓会话、不再重载页面。 */
     private var sessionAccepted = false
     private var probeFailures = 0
+    private val geoPermission = WebGeoPermission(this)
     /** 为了切到目标路由，最多重载一次。 */
     private var routeReloaded = false
 
@@ -557,6 +559,13 @@ class SportsWebActivity : ComponentActivity(), Diagnosable {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                geoPermission.request(origin, callback)
             }
         }
     }

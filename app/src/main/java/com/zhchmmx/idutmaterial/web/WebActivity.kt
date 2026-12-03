@@ -27,6 +27,7 @@ import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -113,6 +114,7 @@ class WebActivity : ComponentActivity(), Diagnosable {
     private var popupDialog: Dialog? = null
     private var pendingScanCommandId: String? = null
     private var pendingScanWebView: WebView? = null
+    private val geoPermission = WebGeoPermission(this)
 
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -431,6 +433,13 @@ class WebActivity : ComponentActivity(), Diagnosable {
 
             override fun onReceivedTitle(view: WebView, title: String?) {
                 if (!title.isNullOrBlank()) toolbar.title = title
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                geoPermission.request(origin, callback)
             }
 
             override fun onCreateWindow(
@@ -849,6 +858,13 @@ class WebActivity : ComponentActivity(), Diagnosable {
             }
         }
         popupWebView.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                geoPermission.request(origin, callback)
+            }
+
             override fun onCloseWindow(window: WebView?) {
                 dialog.dismiss()
             }
