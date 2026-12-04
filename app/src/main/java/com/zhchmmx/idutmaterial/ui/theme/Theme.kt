@@ -94,6 +94,9 @@ fun IdutTheme(
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
         appearance.accent == AccentColor.WALLPAPER -> base
+        appearance.accent == AccentColor.CUSTOM ->
+            withAccent(base, Color(appearance.customAccent), dark)
+
         else -> withAccent(base, Color(appearance.accent.argb), dark)
     }
 

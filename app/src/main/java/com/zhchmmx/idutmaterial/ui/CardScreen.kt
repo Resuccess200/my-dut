@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -227,6 +228,14 @@ private fun CardContent(
         ?.let { String.format(Locale.US, "%.2f", it) }
         ?: info.balance
 
+    // 卡面渐变跟着强调色走：上深下浅，文字颜色按主题的 onPrimary 取，
+    // 浅色主题里是白字，深色主题里强调色本身是浅色，就自动换成深字。
+    val scheme = MaterialTheme.colorScheme
+    val cardTop = lerp(scheme.primary, Color.Black, 0.30f)
+    val cardMid = scheme.primary
+    val cardBottom = lerp(scheme.primary, Color.White, 0.16f)
+    val cardInk = scheme.onPrimary
+
     Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
         Card(
             shape = RoundedCornerShape(28.dp),
@@ -238,11 +247,7 @@ private fun CardContent(
                     .fillMaxWidth()
                     .background(
                         Brush.linearGradient(
-                            listOf(
-                                Color(0xFF004C99),
-                                Color(0xFF2D7CC4),
-                                Color(0xFF58A7DF)
-                            )
+                            listOf(cardTop, cardMid, cardBottom)
                         )
                     )
                     .padding(24.dp)
@@ -252,13 +257,13 @@ private fun CardContent(
                         Icon(
                             Icons.Outlined.CreditCard,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.9f),
+                            tint = cardInk.copy(alpha = 0.9f),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "玉兰卡余额",
-                            color = Color.White.copy(alpha = 0.88f),
+                            color = cardInk.copy(alpha = 0.88f),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium
                         )
@@ -266,7 +271,7 @@ private fun CardContent(
                     Spacer(Modifier.height(18.dp))
                     Text(
                         text = "¥$balanceText",
-                        color = Color.White,
+                        color = cardInk,
                         fontSize = 42.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -275,7 +280,7 @@ private fun CardContent(
                     Spacer(Modifier.height(18.dp))
                     Text(
                         text = state.name ?: "已登录用户",
-                        color = Color.White,
+                        color = cardInk,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -284,15 +289,15 @@ private fun CardContent(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "学号 ${state.studentNumber ?: "-"}",
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = cardInk.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(Modifier.height(18.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
+                    HorizontalDivider(color = cardInk.copy(alpha = 0.18f))
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = info.lastTime ?: "刚刚同步",
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = cardInk.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

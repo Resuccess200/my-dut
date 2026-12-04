@@ -68,6 +68,7 @@ fun AppearanceSettings(context: Context) {
 
     var saving by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -119,8 +120,19 @@ fun AppearanceSettings(context: Context) {
                 AccentColor.entries.forEach { accent ->
                     AccentSwatch(
                         accent = accent,
+                        color = if (accent == AccentColor.CUSTOM) {
+                            Color(current.customAccent)
+                        } else {
+                            Color(accent.argb)
+                        },
                         selected = current.accent == accent,
-                        onClick = { AppearanceStore.update(context) { it.copy(accent = accent) } }
+                        onClick = {
+                            if (accent == AccentColor.CUSTOM) {
+                                pickerOpen = true
+                            } else {
+                                AppearanceStore.update(context) { it.copy(accent = accent) }
+                            }
+                        }
                     )
                 }
             }
@@ -257,6 +269,19 @@ fun AppearanceSettings(context: Context) {
     }
 
     ImageEditorHost(context, editorOpen) { editorOpen = false }
+
+    if (pickerOpen) {
+        AccentColorPickerDialog(
+            initial = Color(current.customAccent),
+            onDismiss = { pickerOpen = false },
+            onConfirm = { argb ->
+                AppearanceStore.update(context) {
+                    it.copy(accent = AccentColor.CUSTOM, customAccent = argb)
+                }
+                pickerOpen = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -288,7 +313,12 @@ private fun ImageEditorHost(context: Context, open: Boolean, onClose: () -> Unit
 }
 
 @Composable
-private fun AccentSwatch(accent: AccentColor, selected: Boolean, onClick: () -> Unit) {
+private fun AccentSwatch(
+    accent: AccentColor,
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
     val wallpaperColor = remember(context) { readWallpaperColor(context) }
     val border = if (selected) 2.dp else 1.dp
@@ -306,7 +336,7 @@ private fun AccentSwatch(accent: AccentColor, selected: Boolean, onClick: () -> 
                     if (accent == AccentColor.WALLPAPER) {
                         Brush.linearGradient(listOf(wallpaperColor, wallpaperColor))
                     } else {
-                        Brush.linearGradient(listOf(Color(accent.argb), Color(accent.argb)))
+                        Brush.linearGradient(listOf(color, color))
                     }
                 )
                 .border(border, borderColor, CircleShape)

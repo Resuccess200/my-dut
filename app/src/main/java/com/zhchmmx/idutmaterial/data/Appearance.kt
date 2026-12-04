@@ -23,7 +23,8 @@ enum class AccentColor(val label: String, val argb: Long) {
     GREEN("绿", 0xFF2E7D32),
     PURPLE("紫", 0xFF6750A4),
     ORANGE("橙", 0xFFA85B00),
-    ROSE("玫红", 0xFFB3265B)
+    ROSE("玫红", 0xFFB3265B),
+    CUSTOM("自定义", 0L)
 }
 
 enum class BackgroundStyle(val label: String) {
@@ -42,6 +43,8 @@ data class Appearance(
     val accent: AccentColor = AccentColor.WALLPAPER,
     val style: BackgroundStyle = BackgroundStyle.NONE,
     val pattern: PatternStyle = PatternStyle.MAGNOLIA,
+    /** 自定义强调色的 ARGB，AccentColor.CUSTOM 时生效 */
+    val customAccent: Long = 0xFF0056A6,
     val imagePath: String? = null,
     /** 0..100 */
     val opacity: Int = 26,
@@ -64,6 +67,7 @@ object AppearanceStore {
     private const val KEY_ACCENT = "accent"
     private const val KEY_STYLE = "bg_style"
     private const val KEY_PATTERN = "bg_pattern"
+    private const val KEY_CUSTOM_ACCENT = "accent_custom"
     private const val KEY_IMAGE = "bg_image"
     private const val KEY_OPACITY = "bg_opacity"
     private const val KEY_SCALE = "bg_scale"
@@ -108,6 +112,7 @@ object AppearanceStore {
             accent = enumOf(prefs.getString(KEY_ACCENT, null), AccentColor.entries.toTypedArray(), AccentColor.WALLPAPER),
             style = enumOf(prefs.getString(KEY_STYLE, null), BackgroundStyle.entries.toTypedArray(), BackgroundStyle.NONE),
             pattern = enumOf(prefs.getString(KEY_PATTERN, null), PatternStyle.entries.toTypedArray(), PatternStyle.MAGNOLIA),
+            customAccent = prefs.getLong(KEY_CUSTOM_ACCENT, 0xFF0056A6),
             imagePath = image,
             opacity = prefs.getInt(KEY_OPACITY, 26).coerceIn(0, 100),
             imageScale = prefs.getFloat(KEY_SCALE, 1f).coerceIn(0.3f, 3f),
@@ -126,6 +131,7 @@ object AppearanceStore {
             .putString(KEY_ACCENT, value.accent.name)
             .putString(KEY_STYLE, value.style.name)
             .putString(KEY_PATTERN, value.pattern.name)
+            .putLong(KEY_CUSTOM_ACCENT, value.customAccent)
             .putString(KEY_IMAGE, value.imagePath)
             .putInt(KEY_OPACITY, value.opacity)
             .putFloat(KEY_SCALE, value.imageScale)

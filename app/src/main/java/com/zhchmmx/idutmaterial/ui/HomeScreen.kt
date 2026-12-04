@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.ComponentActivity
+import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.CampusModule
 import com.zhchmmx.idutmaterial.data.CardRepository
 import com.zhchmmx.idutmaterial.data.ExamData
@@ -317,6 +318,9 @@ fun HomeScreen(
         if (cardsEnabled) examModule?.let(onOpenModule) else onLogin()
     }
     val agenda = todayAgenda(schedule, examData, now, scheduleHint)
+    val displayName = remember(loggedIn, refreshKey) {
+        if (loggedIn) AuthManager.displayName(context) else null
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -326,7 +330,7 @@ fun HomeScreen(
         item {
             Column {
                 Text(
-                    text = "My大工",
+                    text = if (displayName != null) "$displayName，你好！" else "My大工",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
