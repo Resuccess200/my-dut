@@ -345,7 +345,8 @@ private fun OfficialServiceRow(
                 RemoteServiceIcon(
                     iconUrl = entry.icon,
                     fallback = serviceIcon(entry),
-                    size = 20.dp,
+                    size = if (entry.icon.isNullOrBlank()) 20.dp else 40.dp,
+                    fallbackSize = 20.dp,
                     contentDescription = entry.name
                 )
             }

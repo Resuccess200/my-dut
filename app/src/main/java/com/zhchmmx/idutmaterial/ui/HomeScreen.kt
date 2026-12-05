@@ -129,8 +129,10 @@ fun HomeScreen(
             balanceHint = "登录后查看"
             return@LaunchedEffect
         }
-        schedule = null
-        scheduleHint = "正在读取课表…"
+        // 缓存优先：先展示上次的课表，后台刷新成功后覆盖。
+        val cachedSchedule = ScheduleRepository.cached(context)
+        schedule = cachedSchedule
+        scheduleHint = if (cachedSchedule != null) "上次同步 · 正在刷新" else "正在读取课表…"
         // 与课表页一致：先按官方规则换票、读课表，登录失效再强制续期读一次，
         // 这样票据过期时首页能自己连回来，不用手动点进课表转圈。
         withContext(Dispatchers.IO) {
@@ -149,15 +151,26 @@ fun HomeScreen(
             is ScheduleRepository.Result.Ok -> {
                 schedule = result.schedule
                 scheduleHint = ""
+                ScheduleRepository.cache(context, result.schedule)
                 ReminderScheduler.updateSchedule(context, result.schedule)
             }
             is ScheduleRepository.Result.NeedLogin -> {
-                schedule = null
-                scheduleHint = "登录教务系统后显示"
+                if (cachedSchedule != null) {
+                    schedule = cachedSchedule
+                    scheduleHint = "上次同步 · 刷新失败"
+                } else {
+                    schedule = null
+                    scheduleHint = "登录教务系统后显示"
+                }
             }
             is ScheduleRepository.Result.Error -> {
-                schedule = null
-                scheduleHint = "课表暂时没读到"
+                if (cachedSchedule != null) {
+                    schedule = cachedSchedule
+                    scheduleHint = "上次同步 · 刷新失败"
+                } else {
+                    schedule = null
+                    scheduleHint = "课表暂时没读到"
+                }
             }
         }
     }
@@ -283,6 +296,9 @@ fun HomeScreen(
             return@LaunchedEffect
         }
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        if (examData == null) {
+            examData = com.zhchmmx.idutmaterial.data.ExamCache.load(context)
+        }
         examReader?.cancel()
         val deferred = CompletableDeferred<ExamData?>()
         val reader = AcademicWebReader(
@@ -303,6 +319,7 @@ fun HomeScreen(
         }
         if (data != null) {
             examData = data
+            com.zhchmmx.idutmaterial.data.ExamCache.save(context, data)
             ReminderScheduler.updateExam(context, data)
         }
     }

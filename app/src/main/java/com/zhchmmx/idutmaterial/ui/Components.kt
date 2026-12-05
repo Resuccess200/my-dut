@@ -71,19 +71,7 @@ fun ModuleTile(
             modifier = Modifier.padding(vertical = 14.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                ModuleIcon(
-                    module = module,
-                    size = 22.dp,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            ModuleIconBadge(module = module, containerSize = 44.dp)
             Spacer(Modifier.size(8.dp))
             Text(
                 text = module.name,
@@ -137,19 +125,7 @@ fun EntryRow(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                ModuleIcon(
-                    module = module,
-                    size = 20.dp,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            ModuleIconBadge(module = module, containerSize = 40.dp)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

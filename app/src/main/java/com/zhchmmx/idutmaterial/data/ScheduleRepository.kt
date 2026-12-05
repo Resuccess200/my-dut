@@ -1,5 +1,6 @@
 package com.zhchmmx.idutmaterial.data
 
+import android.content.Context
 import android.webkit.CookieManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,6 +97,77 @@ object ScheduleRepository {
         data class Ok(val schedule: Schedule) : Result()
         data class NeedLogin(val message: String) : Result()
         data class Error(val message: String, val debug: String) : Result()
+    }
+
+    private const val CACHE = "schedule_cache"
+    private const val CACHE_JSON = "schedule_json"
+
+    /** 本地缓存：打开课表先显示上次的结果，网络刷新成功后覆盖。 */
+    fun cached(context: Context): Schedule? = runCatching {
+        val raw = context.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
+            .getString(CACHE_JSON, null) ?: return null
+        val json = JSONObject(raw)
+        val slotsJson = json.getJSONArray("timeSlots")
+        val slots = (0 until slotsJson.length()).map { i ->
+            val o = slotsJson.getJSONObject(i)
+            TimeSlot(o.getInt("indexNo"), o.getString("start"), o.getString("end"))
+        }
+        val coursesJson = json.getJSONArray("courses")
+        val courses = (0 until coursesJson.length()).map { i ->
+            val o = coursesJson.getJSONObject(i)
+            val weeksJson = o.getJSONArray("weeks")
+            Course(
+                name = o.getString("name"),
+                weekday = o.getInt("weekday"),
+                startUnit = o.getInt("startUnit"),
+                endUnit = o.getInt("endUnit"),
+                room = o.optString("room").takeIf { it.isNotBlank() },
+                teachers = o.optString("teachers").takeIf { it.isNotBlank() },
+                weeks = (0 until weeksJson.length()).map { weeksJson.getInt(it) }.toSet(),
+                weeksAll = o.optBoolean("weeksAll", false)
+            )
+        }
+        Schedule(
+            semesterName = json.optString("semesterName").takeIf { it.isNotBlank() },
+            courses = courses,
+            currentWeek = json.optInt("currentWeek", 0).takeIf { it > 0 },
+            rawJson = "",
+            timeSlots = slots
+        )
+    }.getOrNull()
+
+    fun cache(context: Context, schedule: Schedule) {
+        runCatching {
+            val json = JSONObject()
+            json.put("semesterName", schedule.semesterName ?: "")
+            json.put("currentWeek", schedule.currentWeek ?: 0)
+            json.put("timeSlots", JSONArray().apply {
+                schedule.timeSlots.forEach { slot ->
+                    put(JSONObject()
+                        .put("indexNo", slot.indexNo)
+                        .put("start", slot.start)
+                        .put("end", slot.end))
+                }
+            })
+            json.put("courses", JSONArray().apply {
+                schedule.courses.forEach { course ->
+                    put(JSONObject()
+                        .put("name", course.name)
+                        .put("weekday", course.weekday)
+                        .put("startUnit", course.startUnit)
+                        .put("endUnit", course.endUnit)
+                        .put("room", course.room ?: "")
+                        .put("teachers", course.teachers ?: "")
+                        .put("weeksAll", course.weeksAll)
+                        .put("weeks", JSONArray(course.weeks.sorted())))
+                }
+            })
+            context.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(CACHE_JSON, json.toString())
+                .apply()
+            com.zhchmmx.idutmaterial.widget.WidgetUpdater.updateSchedule(context)
+        }
     }
 
     /**

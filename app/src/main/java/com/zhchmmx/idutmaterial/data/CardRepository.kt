@@ -97,6 +97,7 @@ object CardRepository {
             .edit()
             .putString(CACHE_BALANCE, balance)
             .apply()
+        com.zhchmmx.idutmaterial.widget.WidgetUpdater.updateCard(context)
     }
 
     private fun remember(context: Context, info: CardInfo) {

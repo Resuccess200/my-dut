@@ -65,7 +65,13 @@ class ScheduleActivity : ComponentActivity() {
     }
 
     private fun load() {
-        state = ScheduleUiState.Loading
+        // 缓存优先：有上次的课表就直接展示，网络刷新成功后静默覆盖。
+        val cached = ScheduleRepository.cached(this)
+        state = if (cached != null) {
+            ScheduleUiState.Content(cached)
+        } else {
+            ScheduleUiState.Loading
+        }
         selectedWeek = null
         lifecycleScope.launch {
             // 先按官方规则检查票据年龄，该换就换，再读课表。
@@ -88,23 +94,34 @@ class ScheduleActivity : ComponentActivity() {
             }
             state = when (result) {
                 is ScheduleRepository.Result.Ok -> {
+                    ScheduleRepository.cache(this@ScheduleActivity, result.schedule)
                     com.zhchmmx.idutmaterial.notification.ReminderScheduler
                         .updateSchedule(this@ScheduleActivity, result.schedule)
                     ScheduleUiState.Content(result.schedule)
                 }
 
-                is ScheduleRepository.Result.NeedLogin -> ScheduleUiState.Failure(
-                    title = "需要重新登录",
-                    detail = result.message,
-                    needLogin = true
-                )
+                is ScheduleRepository.Result.NeedLogin -> {
+                    if (cached != null) {
+                        ScheduleUiState.Content(cached)
+                    } else {
+                        ScheduleUiState.Failure(
+                            title = "需要重新登录",
+                            detail = result.message,
+                            needLogin = true
+                        )
+                    }
+                }
 
                 is ScheduleRepository.Result.Error -> {
-                    ScheduleUiState.Failure(
-                        title = "课表读取失败",
-                        detail = result.message,
-                        needLogin = false
-                    )
+                    if (cached != null) {
+                        ScheduleUiState.Content(cached)
+                    } else {
+                        ScheduleUiState.Failure(
+                            title = "课表读取失败",
+                            detail = result.message,
+                            needLogin = false
+                        )
+                    }
                 }
             }
         }

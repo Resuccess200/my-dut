@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -11,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -37,6 +40,7 @@ fun RemoteServiceIcon(
     iconUrl: String?,
     fallback: ImageVector,
     size: Dp,
+    fallbackSize: Dp = size,
     tint: Color = MaterialTheme.colorScheme.primary,
     contentDescription: String? = null,
     modifier: Modifier = Modifier
@@ -59,7 +63,36 @@ fun RemoteServiceIcon(
             imageVector = fallback,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = modifier.size(size)
+            modifier = modifier.size(fallbackSize)
+        )
+    }
+}
+
+/**
+ * 带圆形底的服务图标。原版服务（学校接口下发的图标）直接铺满整个大圆，
+ * 不再套一个小圆；自建模块仍是半尺寸的 Material 图标。
+ */
+@Composable
+fun ModuleIconBadge(
+    module: CampusModule,
+    containerSize: Dp,
+    modifier: Modifier = Modifier
+) {
+    val fills = module.isOfficial && !module.iconUrl.isNullOrBlank()
+    Box(
+        modifier = modifier
+            .size(containerSize)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center
+    ) {
+        RemoteServiceIcon(
+            iconUrl = module.iconUrl,
+            fallback = module.icon,
+            size = if (fills) containerSize else containerSize * 0.5f,
+            fallbackSize = containerSize * 0.5f,
+            tint = MaterialTheme.colorScheme.primary,
+            contentDescription = module.name
         )
     }
 }

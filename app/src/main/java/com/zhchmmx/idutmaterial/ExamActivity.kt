@@ -90,7 +90,9 @@ class ExamActivity : ComponentActivity() {
         reader?.cancel()
         reader = null
         autoRetried = false
-        state = ExamUiState.Loading
+        // 缓存优先：有上次的考试安排就直接展示，网络刷新成功后静默覆盖。
+        val cached = com.zhchmmx.idutmaterial.data.ExamCache.load(this)
+        state = if (cached != null) ExamUiState.Content(cached) else ExamUiState.Loading
         loadJob = lifecycleScope.launch {
             // 先按官方规则检查票据年龄，该换就换。
             withContext(Dispatchers.IO) { SessionRefresher.ensure(this@ExamActivity) }
@@ -102,6 +104,7 @@ class ExamActivity : ComponentActivity() {
                 reader = null
                 state = when (result) {
                     is AcademicLoadResult.Exam -> {
+                        com.zhchmmx.idutmaterial.data.ExamCache.save(this@ExamActivity, result.data)
                         com.zhchmmx.idutmaterial.notification.ReminderScheduler
                             .updateExam(this@ExamActivity, result.data)
                         ExamUiState.Content(result.data)
@@ -115,29 +118,47 @@ class ExamActivity : ComponentActivity() {
                                     SessionRefresher.ensure(this@ExamActivity, force = true)
                                 }
                                 if (renewed) load()
-                                else state = ExamUiState.Failure(
-                                    title = "需要重新登录",
-                                    detail = result.message,
-                                    needLogin = true
-                                )
+                                else if (cached == null) {
+                                    state = ExamUiState.Failure(
+                                        title = "需要重新登录",
+                                        detail = result.message,
+                                        needLogin = true
+                                    )
+                                }
                             }
                         }
-                        ExamUiState.Failure(
-                            title = "正在恢复登录态…",
-                            detail = "正在重新连接教务系统",
-                            needLogin = false
-                        )
+                        if (cached != null) {
+                            ExamUiState.Content(cached)
+                        } else {
+                            ExamUiState.Failure(
+                                title = "正在恢复登录态…",
+                                detail = "正在重新连接教务系统",
+                                needLogin = false
+                            )
+                        }
                     }
-                    is AcademicLoadResult.Error -> ExamUiState.Failure(
-                        title = "考试安排读取失败",
-                        detail = result.message,
-                        needLogin = false
-                    )
-                    is AcademicLoadResult.Grade -> ExamUiState.Failure(
-                        title = "考试安排读取失败",
-                        detail = "页面返回的数据类型不正确，请重试。",
-                        needLogin = false
-                    )
+                    is AcademicLoadResult.Error -> {
+                        if (cached != null) {
+                            ExamUiState.Content(cached)
+                        } else {
+                            ExamUiState.Failure(
+                                title = "考试安排读取失败",
+                                detail = result.message,
+                                needLogin = false
+                            )
+                        }
+                    }
+                    is AcademicLoadResult.Grade -> {
+                        if (cached != null) {
+                            ExamUiState.Content(cached)
+                        } else {
+                            ExamUiState.Failure(
+                                title = "考试安排读取失败",
+                                detail = "页面返回的数据类型不正确，请重试。",
+                                needLogin = false
+                            )
+                        }
+                    }
                 }
             }
                 ).also { it.start() }
