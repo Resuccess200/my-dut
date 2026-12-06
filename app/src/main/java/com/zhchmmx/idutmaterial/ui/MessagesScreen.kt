@@ -243,15 +243,6 @@ fun MessagesScreen(
                 }
             }
         }
-
-        item {
-            Text(
-                text = "消息会自动同步；完整内容以学校官方通知为准。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-        }
     }
 
     selectedMessage?.let { message ->
@@ -336,12 +327,14 @@ private fun EmptyMessages(error: String?) {
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (error != null) error else "新消息到达后会在这里出现，并发送系统通知。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (error != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

@@ -205,31 +205,6 @@ private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
             }
         }
 
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                InfoLine("IPv4 地址", status.ip ?: "—")
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                InfoLine("本次在线", NetworkRepository.onlineText(status.onlineSeconds))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                InfoLine("同步时间", NetworkRepository.timeText(status.updatedAt))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                InfoLine(
-                    "数据来源",
-                    when (status.source) {
-                        "web" -> "网页版"
-                        "direct" -> "校园网直连"
-                        else -> "上次同步"
-                    }
-                )
-            }
-        }
-
         if (Diagnostics.enabled(LocalContext.current)) {
             Text(
                 text = "调试：来源=${status.source} 已用=${status.usedBytes} 字节 剩余=${status.remainingBytes} 字节",
@@ -251,24 +226,6 @@ private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(text = value, style = MaterialTheme.typography.bodySmall)
     }
 }
 

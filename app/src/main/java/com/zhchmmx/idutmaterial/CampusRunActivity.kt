@@ -382,15 +382,6 @@ private fun RunStatusCard(snapshot: CampusRunSnapshot?, error: String?) {
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (completed) {
-                    Icon(
-                        Icons.Outlined.CheckCircle,
-                        contentDescription = "已跑完",
-                        tint = green,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.headlineSmall,

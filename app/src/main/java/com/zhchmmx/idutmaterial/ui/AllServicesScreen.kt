@@ -242,7 +242,7 @@ private fun ContentList(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "按学校服务端原始列表展示，未做去重和排序。",
+                    text = "原版客户端全部服务",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

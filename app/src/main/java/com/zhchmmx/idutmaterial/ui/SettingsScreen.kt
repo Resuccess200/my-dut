@@ -443,13 +443,6 @@ private fun PermissionCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (exactAlarmsAllowed) "精确闹钟可用，提醒时间更准。"
-                else "精确闹钟受限，提醒可能延迟几分钟。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!notificationsAllowed) {

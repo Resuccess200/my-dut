@@ -353,7 +353,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "$dateText · 校园服务",
+                    text = dateText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -475,16 +475,6 @@ fun HomeScreen(
                     onOpen = onOpenModule
                 )
             }
-        }
-
-        item {
-            Text(
-                text = "非官方客户端 · 内容来自学校各系统",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = 4.dp)
-            )
         }
     }
 

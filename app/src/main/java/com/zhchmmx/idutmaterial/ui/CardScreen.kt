@@ -292,14 +292,6 @@ private fun CardContent(
                         color = cardInk.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(Modifier.height(18.dp))
-                    HorizontalDivider(color = cardInk.copy(alpha = 0.18f))
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = info.lastTime ?: "刚刚同步",
-                        color = cardInk.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
             }
         }
@@ -351,20 +343,6 @@ private fun CardContent(
                 Text("交易流水")
             }
         }
-
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "充值、交易流水仍在学校官方页面完成。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "充值后余额可能有几秒延迟，点右上角刷新即可。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         Spacer(Modifier.height(12.dp))
     }
 }
