@@ -73,6 +73,10 @@ class WebActivity : ComponentActivity(), Diagnosable {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_DESKTOP = "extra_desktop"
         const val EXTRA_WEISHAO = "extra_weishao"
+        /** 先走 OAuth 建立会话，落地卡系统后再自动跳转的最终地址。 */
+        const val EXTRA_THEN_URL = "extra_then_url"
+        /** 在落地页里找真实入口链接用的关键字，如 openCardPayNew。 */
+        const val EXTRA_THEN_MATCH = "extra_then_match"
 
         private const val MENU_REFRESH = 1
         private const val MENU_DESKTOP = 2
@@ -114,6 +118,10 @@ class WebActivity : ComponentActivity(), Diagnosable {
     private var jxglFallbackDone = false
     /** 用户选了「用 WebVPN 打开」但还没登录网关时，登录完成后要打开的地址。 */
     private var pendingWebVpnUrl: String? = null
+    private var thenUrl: String? = null
+    private var thenMatch: String? = null
+    private var thenAttempts = 0
+    private var thenNavigated = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var popupDialog: Dialog? = null
     private var pendingScanCommandId: String? = null
@@ -189,6 +197,8 @@ class WebActivity : ComponentActivity(), Diagnosable {
         val titleText = intent.getStringExtra(EXTRA_TITLE) ?: "网页"
         desktopMode = intent.getBooleanExtra(EXTRA_DESKTOP, false)
         weishaoMode = intent.getBooleanExtra(EXTRA_WEISHAO, false)
+        thenUrl = intent.getStringExtra(EXTRA_THEN_URL)?.takeIf { it.isNotBlank() }
+        thenMatch = intent.getStringExtra(EXTRA_THEN_MATCH)?.takeIf { it.isNotBlank() }
         fitToScreen = !desktopMode
 
         val surface = themeColor(com.google.android.material.R.attr.colorSurface)
@@ -429,6 +439,7 @@ class WebActivity : ComponentActivity(), Diagnosable {
                     pendingWebVpnUrl = null
                     view.loadUrl(pending)
                 }
+                maybeJumpToCardTarget(view, url)
             }
 
             override fun onReceivedError(
@@ -1127,6 +1138,59 @@ class WebActivity : ComponentActivity(), Diagnosable {
             pendingWebVpnUrl = wrapped
             Toast.makeText(this, "先登录校园网关，登录后自动打开", Toast.LENGTH_SHORT).show()
             webView.loadUrl(SportsPlatform.WEBVPN_LOGIN)
+        }
+    }
+
+    /**
+     * 玉兰卡充值 / 交易流水这类内页不接受裸访问：必须先经 OAuth 在卡系统建立会话。
+     * 这里等 OAuth 落地到 card.m.dlut.edu.cn 的页面后，先在页面里找带真实参数的
+     * 入口链接（id / openid 由服务端填好），找到就跳真实链接；找了几轮还没有，
+     * 再退回调用方给的兜底地址。
+     */
+    private fun maybeJumpToCardTarget(view: WebView, url: String) {
+        if (thenUrl == null || thenNavigated) return
+        val host = Uri.parse(url).host ?: return
+        if (host != "card.m.dlut.edu.cn" || url.contains("errorPage")) return
+        pollCardTarget(view)
+    }
+
+    private fun pollCardTarget(view: WebView) {
+        val target = thenUrl ?: return
+        if (thenNavigated) return
+        // 用户自己已经离开卡系统（比如去登录页了）就不再自动跳，避免把人拽回来。
+        val currentHost = Uri.parse(webView.url.orEmpty()).host
+        if (currentHost != null && currentHost != "card.m.dlut.edu.cn") {
+            thenNavigated = true
+            return
+        }
+        if (thenAttempts >= 8) {
+            thenNavigated = true
+            view.loadUrl(target)
+            return
+        }
+        thenAttempts += 1
+        val match = thenMatch.orEmpty()
+        val script = """
+            (function(){
+              try {
+                var a = document.querySelector('a[href*="$match"]');
+                if (a && a.href) return a.href;
+                var html = document.documentElement.innerHTML.replace(/&amp;/g, '&');
+                var m = html.match(/[^"'\s<>]*$match[^"'\s<>]*/);
+                if (m && m[0]) return new URL(m[0], location.href).href;
+              } catch (e) {}
+              return "";
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(script) { raw ->
+            if (thenNavigated) return@evaluateJavascript
+            val value = raw?.trim()?.trim('"').orEmpty()
+            if (value.startsWith("http")) {
+                thenNavigated = true
+                webView.loadUrl(value)
+            } else {
+                view.postDelayed({ pollCardTarget(view) }, 700)
+            }
         }
     }
 

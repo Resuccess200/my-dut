@@ -61,18 +61,22 @@ class CardActivity : ComponentActivity() {
                             AuthManager.injectSession(this@CardActivity)
                             openWeb(
                                 this@CardActivity,
-                                ModuleCatalog.ECARD_RECHARGE,
+                                ModuleCatalog.ECARD_HOME,
                                 "玉兰卡充值",
-                                weishao = true
+                                weishao = true,
+                                thenUrl = ModuleCatalog.ECARD_RECHARGE,
+                                thenMatch = "openCardPayNew"
                             )
                         },
                         onTransactions = {
                             AuthManager.injectSession(this@CardActivity)
                             openWeb(
                                 this@CardActivity,
-                                ModuleCatalog.ECARD_TRANSACTIONS,
+                                ModuleCatalog.ECARD_HOME,
                                 "交易流水",
-                                weishao = true
+                                weishao = true,
+                                thenUrl = ModuleCatalog.ECARD_TRANSACTIONS,
+                                thenMatch = "openQueryCardSelfTrade"
                             )
                         },
                         onLogin = {

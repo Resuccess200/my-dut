@@ -313,13 +313,17 @@ fun openWeb(
     url: String,
     title: String,
     desktop: Boolean = false,
-    weishao: Boolean = false
+    weishao: Boolean = false,
+    thenUrl: String? = null,
+    thenMatch: String? = null
 ) {
     val intent = Intent(context, WebActivity::class.java).apply {
         putExtra(WebActivity.EXTRA_URL, url)
         putExtra(WebActivity.EXTRA_TITLE, title)
         putExtra(WebActivity.EXTRA_DESKTOP, desktop)
         putExtra(WebActivity.EXTRA_WEISHAO, weishao)
+        putExtra(WebActivity.EXTRA_THEN_URL, thenUrl)
+        putExtra(WebActivity.EXTRA_THEN_MATCH, thenMatch)
     }
     context.startActivity(intent)
 }
