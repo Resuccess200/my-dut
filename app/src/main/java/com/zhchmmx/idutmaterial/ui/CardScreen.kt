@@ -1,8 +1,6 @@
 package com.zhchmmx.idutmaterial.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,9 +40,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +74,8 @@ fun CardScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenWeb: () -> Unit,
+    onRecharge: () -> Unit,
+    onTransactions: () -> Unit,
     onVirtualCard: () -> Unit,
     onLogin: () -> Unit
 ) {
@@ -132,7 +129,8 @@ fun CardScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState()),
-                onOpenWeb = onOpenWeb,
+                onRecharge = onRecharge,
+                onTransactions = onTransactions,
                 onVirtualCard = onVirtualCard
             )
         }
@@ -220,7 +218,8 @@ private fun CardFailure(
 private fun CardContent(
     state: CardUiState.Content,
     modifier: Modifier,
-    onOpenWeb: () -> Unit,
+    onRecharge: () -> Unit,
+    onTransactions: () -> Unit,
     onVirtualCard: () -> Unit
 ) {
     val info = state.info
@@ -228,71 +227,55 @@ private fun CardContent(
         ?.let { String.format(Locale.US, "%.2f", it) }
         ?: info.balance
 
-    // 卡面渐变跟着强调色走：上深下浅，文字颜色按主题的 onPrimary 取，
-    // 浅色主题里是白字，深色主题里强调色本身是浅色，就自动换成深字。
     val scheme = MaterialTheme.colorScheme
-    val cardTop = lerp(scheme.primary, Color.Black, 0.30f)
-    val cardMid = scheme.primary
-    val cardBottom = lerp(scheme.primary, Color.White, 0.16f)
-    val cardInk = scheme.onPrimary
+    val cardInk = scheme.onPrimaryContainer
 
     Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
         Card(
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-            elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = scheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(cardTop, cardMid, cardBottom)
-                        )
+            Column(modifier = Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.CreditCard,
+                        contentDescription = null,
+                        tint = cardInk.copy(alpha = 0.9f),
+                        modifier = Modifier.size(22.dp)
                     )
-                    .padding(24.dp)
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Outlined.CreditCard,
-                            contentDescription = null,
-                            tint = cardInk.copy(alpha = 0.9f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "玉兰卡余额",
-                            color = cardInk.copy(alpha = 0.88f),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "¥$balanceText",
-                        color = cardInk,
-                        fontSize = 42.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = state.name ?: "已登录用户",
-                        color = cardInk,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "学号 ${state.studentNumber ?: "-"}",
-                        color = cardInk.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodySmall
+                        text = "玉兰卡余额",
+                        color = cardInk.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
                     )
                 }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "¥$balanceText",
+                    color = cardInk,
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = state.name ?: "已登录用户",
+                    color = cardInk,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "学号 ${state.studentNumber ?: "-"}",
+                    color = cardInk.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 
@@ -327,7 +310,7 @@ private fun CardContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             FilledTonalButton(
-                onClick = onOpenWeb,
+                onClick = onRecharge,
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -335,7 +318,7 @@ private fun CardContent(
                 Text("充值")
             }
             OutlinedButton(
-                onClick = onOpenWeb,
+                onClick = onTransactions,
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))

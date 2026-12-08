@@ -57,6 +57,24 @@ class CardActivity : ComponentActivity() {
                                 weishao = true
                             )
                         },
+                        onRecharge = {
+                            AuthManager.injectSession(this@CardActivity)
+                            openWeb(
+                                this@CardActivity,
+                                ModuleCatalog.ECARD_RECHARGE,
+                                "玉兰卡充值",
+                                weishao = true
+                            )
+                        },
+                        onTransactions = {
+                            AuthManager.injectSession(this@CardActivity)
+                            openWeb(
+                                this@CardActivity,
+                                ModuleCatalog.ECARD_TRANSACTIONS,
+                                "交易流水",
+                                weishao = true
+                            )
+                        },
                         onLogin = {
                             startActivity(
                                 Intent(this@CardActivity, LoginActivity::class.java)

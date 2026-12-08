@@ -76,6 +76,12 @@ object ModuleCatalog {
             "&redirect_uri=https%3A%2F%2Fcard.m.dlut.edu.cn%2Fhomerj%2FopenRjOAuthPage" +
             "&response_type=code&scope=base_api&state=weishao"
 
+    const val ECARD_RECHARGE =
+        "https://card.m.dlut.edu.cn/cardpay/openCardPayNew?displayflag&id&openid"
+
+    const val ECARD_TRANSACTIONS =
+        "https://card.m.dlut.edu.cn/selftrade/openQueryCardSelfTrade?displayflag&id&openid"
+
     val modules: List<CampusModule> = listOf(
         // 学习
         CampusModule(
