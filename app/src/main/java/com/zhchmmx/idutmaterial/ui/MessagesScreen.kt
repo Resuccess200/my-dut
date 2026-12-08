@@ -479,14 +479,6 @@ private fun MessageDetailSheet(message: CampusMessage, onDismiss: () -> Unit) {
     var loading by remember(message.id) { mutableStateOf(message.content.isBlank()) }
     var detailError by remember(message.id) { mutableStateOf<String?>(null) }
     val blocks = remember(detail.content) { MessageContent.parse(detail.content) }
-    // 结构化正文里的链接已经渲染成按钮，不用再按正则抓一遍。
-    val links = remember(detail.content, blocks) {
-        if (blocks.isNotEmpty()) {
-            emptyList<String>()
-        } else {
-            Regex("https?://[^\\s<>\"']+").findAll(detail.content).map { it.value }.toList()
-        }
-    }
 
     LaunchedEffect(message.id) {
         if (message.content.isNotBlank()) {
@@ -603,22 +595,11 @@ private fun MessageDetailSheet(message: CampusMessage, onDismiss: () -> Unit) {
 
                 else -> {
                     SelectionContainer {
-                        Text(
-                            text = plainText(detail.content),
-                            style = MaterialTheme.typography.bodyLarge
+                        LinkifiedText(
+                            text = detail.content,
+                            style = MaterialTheme.typography.bodyLarge,
+                            onOpenUrl = { url -> openWeb(context, url, detail.title) }
                         )
-                    }
-                }
-            }
-
-            if (links.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
-                links.take(2).forEach { link ->
-                    OutlinedButton(
-                        onClick = { openWeb(context, link, "消息详情") },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("在网页中查看")
                     }
                 }
             }
@@ -666,9 +647,10 @@ private fun StructuredBlock(
         }
         if (block.description.isNotBlank()) {
             SelectionContainer {
-                Text(
-                    text = plainText(block.description),
-                    style = MaterialTheme.typography.bodyLarge
+                LinkifiedText(
+                    text = block.description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    onOpenUrl = onOpenUrl
                 )
             }
         }
