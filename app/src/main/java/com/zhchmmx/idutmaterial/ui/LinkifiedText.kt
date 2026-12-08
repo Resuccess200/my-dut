@@ -14,8 +14,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
 
-private val URL_REGEX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
-private const val URL_TRAILING = ".,;:!?，。；：！？、）》】\"')]}"
+// 只认 ASCII 的 URL 字符（RFC 3986），中文、全角标点一律视为链接结束，
+// 避免把「，注：请在校园网环境下…」这类正文一起吞进链接。
+private val URL_REGEX = Regex("""https?://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]+""", RegexOption.IGNORE_CASE)
+private const val URL_TRAILING = ".,;:!?)]}"
 
 /**
  * 把正文里的 http(s) 链接变成可点的超链接。

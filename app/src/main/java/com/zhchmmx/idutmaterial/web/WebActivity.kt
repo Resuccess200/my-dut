@@ -56,6 +56,7 @@ import com.zhchmmx.idutmaterial.data.AuthManager
 import com.zhchmmx.idutmaterial.data.Diagnosable
 import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.SessionRefresher
+import com.zhchmmx.idutmaterial.data.SportsPlatform
 import com.zhchmmx.idutmaterial.data.LoginBus
 import com.zhchmmx.idutmaterial.data.WhistleHttp
 import org.json.JSONObject
@@ -78,6 +79,7 @@ class WebActivity : ComponentActivity(), Diagnosable {
         private const val MENU_ROTATE = 3
         private const val MENU_FIT = 4
         private const val MENU_BROWSER = 5
+        private const val MENU_WEBVPN = 6
 
         /**
          * 官方 i大工 在 WebView 默认 UA 后追加的标记（InnerBrowser.initWebView）。
@@ -110,6 +112,8 @@ class WebActivity : ComponentActivity(), Diagnosable {
     private var fitToScreen = true
     private var landscape = false
     private var jxglFallbackDone = false
+    /** 用户选了「用 WebVPN 打开」但还没登录网关时，登录完成后要打开的地址。 */
+    private var pendingWebVpnUrl: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var popupDialog: Dialog? = null
     private var pendingScanCommandId: String? = null
@@ -228,6 +232,9 @@ class WebActivity : ComponentActivity(), Diagnosable {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         }
         toolbar.menu.add(0, MENU_BROWSER, 0, "在浏览器打开").apply {
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+        toolbar.menu.add(0, MENU_WEBVPN, 0, "将此网页用 WebVPN 打开").apply {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         }
 
@@ -409,6 +416,18 @@ class WebActivity : ComponentActivity(), Diagnosable {
                 markWhistleReady(view)
                 if (MapGeoScope.appliesTo(url)) {
                     view.evaluateJavascript(MapGeoScope.SCRIPT, null)
+                }
+                // WebVPN 登录完成：从 CAS 回到网关自己的页面（不再是登录页）时，
+                // 打开用户之前选择「用 WebVPN 打开」的目标地址。
+                val pending = pendingWebVpnUrl
+                if (pending != null &&
+                    url.startsWith(SportsPlatform.WEBVPN_ORIGIN) &&
+                    !url.contains("webvpn.dlut.edu.cn/login") &&
+                    !url.contains("/cas/login") &&
+                    !url.contains("sso.dlut.edu.cn")
+                ) {
+                    pendingWebVpnUrl = null
+                    view.loadUrl(pending)
                 }
             }
 
@@ -1064,7 +1083,50 @@ class WebActivity : ComponentActivity(), Diagnosable {
                 true
             }
 
+            MENU_WEBVPN -> {
+                openViaWebVpn()
+                true
+            }
+
             else -> false
+        }
+    }
+
+    /**
+     * 把当前页面换成学校 WebVPN（网瑞达 wengine）地址重新打开，由用户自己决定。
+     * 没有网关登录态时先去 CAS 登录，登录完成回到网关页后再打开目标地址。
+     */
+    private fun openViaWebVpn() {
+        val current = webView.url
+        if (current.isNullOrBlank() ||
+            !(current.startsWith("http://") || current.startsWith("https://"))
+        ) {
+            Toast.makeText(this, "当前页面不支持 WebVPN", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (SportsPlatform.isWebVpn(current)) {
+            Toast.makeText(this, "当前已经在 WebVPN 中打开", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wrapped = SportsPlatform.wrap(current)
+        if (wrapped == current) {
+            Toast.makeText(this, "这个地址无法转换成 WebVPN 地址", Toast.LENGTH_SHORT).show()
+            return
+        }
+        hideError()
+        val hasTicket = CookieManager.getInstance().getCookie(SportsPlatform.WEBVPN_ORIGIN)
+            ?.split(';')
+            ?.any {
+                val cookie = it.trim()
+                cookie.startsWith("wengine_vpn_ticket=") &&
+                    cookie.length > "wengine_vpn_ticket=".length
+            } == true
+        if (hasTicket) {
+            webView.loadUrl(wrapped)
+        } else {
+            pendingWebVpnUrl = wrapped
+            Toast.makeText(this, "先登录校园网关，登录后自动打开", Toast.LENGTH_SHORT).show()
+            webView.loadUrl(SportsPlatform.WEBVPN_LOGIN)
         }
     }
 
