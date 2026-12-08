@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -22,6 +24,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +77,8 @@ fun NetworkScreen(
     state: NetworkUiState,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenWeb: () -> Unit
+    onOpenWeb: () -> Unit,
+    onNetPay: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -109,14 +113,19 @@ fun NetworkScreen(
 
             is NetworkUiState.Content -> NetworkContent(
                 state = state,
-                modifier = Modifier.fillMaxSize().padding(padding)
+                modifier = Modifier.fillMaxSize().padding(padding),
+                onNetPay = onNetPay
             )
         }
     }
 }
 
 @Composable
-private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
+private fun NetworkContent(
+    state: NetworkUiState.Content,
+    modifier: Modifier,
+    onNetPay: () -> Unit
+) {
     val status = state.status
     var unit by remember { mutableStateOf(NetworkUnit.GB) }
     Column(
@@ -205,6 +214,15 @@ private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
             }
         }
 
+        FilledTonalButton(
+            onClick = onNetPay,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("网费充值")
+        }
+
         if (Diagnostics.enabled(LocalContext.current)) {
             Text(
                 text = "调试：来源=${status.source} 已用=${status.usedBytes} 字节 剩余=${status.remainingBytes} 字节",
@@ -222,7 +240,7 @@ private fun NetworkContent(state: NetworkUiState.Content, modifier: Modifier) {
         }
 
         Text(
-            text = "流量和网费来自校园网自助系统；充值、断网、改密码请点右上角网页版。",
+            text = "流量和网费来自校园网自助系统；断网、改密码请点右上角网页版。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

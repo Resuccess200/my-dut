@@ -58,6 +58,17 @@ class NetworkActivity : ComponentActivity() {
                                 "网络自助（网页版）",
                                 false
                             )
+                        },
+                        onNetPay = {
+                            AuthManager.injectSession(this@NetworkActivity)
+                            openWeb(
+                                this@NetworkActivity,
+                                ModuleCatalog.ECARD_HOME,
+                                "网费充值",
+                                weishao = true,
+                                thenUrl = ModuleCatalog.ECARD_NETPAY,
+                                thenMatch = "openNetPay"
+                            )
                         }
                     )
                 }
