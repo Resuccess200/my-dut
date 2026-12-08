@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.zhchmmx.idutmaterial.data.CampusMessage
 import com.zhchmmx.idutmaterial.data.Diagnostics
+import com.zhchmmx.idutmaterial.data.GalleryBanner
+import com.zhchmmx.idutmaterial.data.GalleryRepository
 import com.zhchmmx.idutmaterial.data.MessageAuthMissingException
 import com.zhchmmx.idutmaterial.data.MessageBlock
 import com.zhchmmx.idutmaterial.data.MessageContent
@@ -91,10 +93,15 @@ fun MessagesScreen(
     var feed by remember { mutableStateOf<MessageFeed?>(null) }
     var loading by remember { mutableStateOf(true) }
     var selectedMessage by remember { mutableStateOf<CampusMessage?>(null) }
+    var banners by remember { mutableStateOf<List<GalleryBanner>>(emptyList()) }
     var notificationsAllowed by remember { mutableStateOf(hasNotificationPermission(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> notificationsAllowed = granted }
+
+    LaunchedEffect(refreshKey, localRefresh) {
+        banners = GalleryRepository.load(context, force = localRefresh > 0)
+    }
 
     LaunchedEffect(refreshKey, localRefresh) {
         while (true) {
@@ -110,11 +117,14 @@ fun MessagesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.Top
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -151,13 +161,24 @@ fun MessagesScreen(
             }
         }
 
+        if (banners.isNotEmpty()) {
+            item {
+                SchoolBanner(
+                    banners = banners,
+                    onBannerClick = { banner -> openWeb(context, banner.url, banner.title) }
+                )
+            }
+        }
+
         if (!notificationsAllowed && Build.VERSION.SDK_INT >= 33) {
             item {
-                NotificationPermissionCard(
-                    onEnable = {
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                )
+                Box(Modifier.padding(horizontal = 20.dp)) {
+                    NotificationPermissionCard(
+                        onEnable = {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
+                }
             }
         }
 
@@ -166,6 +187,7 @@ fun MessagesScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                         .padding(top = 60.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -180,27 +202,37 @@ fun MessagesScreen(
             }
         }
 
-            if (Diagnostics.enabled(context) && feed?.syncTrace != null) {
+        if (Diagnostics.enabled(context) && feed?.syncTrace != null) {
             item {
                 Text(
                     text = "调试：${feed?.syncTrace}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
         }
         val needLogin = feed?.error == "登录后查看消息"
         if (needLogin) {
-            item { MessageLoginCard(onLogin = onLogin) }
+            item {
+                Box(Modifier.padding(horizontal = 20.dp)) {
+                    MessageLoginCard(onLogin = onLogin)
+                }
+            }
         } else if (messages.isEmpty() && !loading) {
-            item { EmptyMessages(feed?.error) }
+            item {
+                Box(Modifier.padding(horizontal = 20.dp)) {
+                    EmptyMessages(feed?.error)
+                }
+            }
         } else {
             if (feed?.error != null) {
                 item {
                     Text(
                         text = "${feed?.error}，先显示已缓存的消息。",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
             }
@@ -209,7 +241,8 @@ fun MessagesScreen(
                     Text(
                         text = "当前显示缓存消息，正在后台同步。",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
             }
@@ -218,7 +251,7 @@ fun MessagesScreen(
                 val previous = messages.getOrNull(index - 1)
                 val showDate = index == 0 || previous == null ||
                     messageDateLabel(previous.timeMillis) != dateLabel
-                Column {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     if (showDate) {
                         Text(
                             text = dateLabel,
