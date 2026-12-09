@@ -14,8 +14,8 @@ android {
         targetSdk = 34
         // CI（.github/workflows/release.yml）按 tag 算出 versionCode = 主*10000 + 次*100 + 修，
         // 本地出包必须用同一套算法，否则本地包号比线上小，装不上去。
-        versionCode = 10816
-        versionName = "1.8.16"
+        versionCode = 10817
+        versionName = "1.8.17"
 
         resourceConfigurations += listOf("zh", "en")
 

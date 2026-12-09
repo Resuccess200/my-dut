@@ -516,8 +516,8 @@ fun HomeScreen(
 }
 
 /**
- * 首页顶部的更新横幅：有更新常驻；WiFi 下自动预载并显示进度；
- * 预载完成点击安装，未预载点击下载。全程不弹窗。
+ * 首页顶部的更新横幅：有更新常驻；WiFi 下自动静默下载并显示进度；
+ * 下载完成点击安装，未下载点击开始。全程不弹窗。
  */
 @Composable
 private fun UpdateBannerCard(state: UpdateBannerState) {
@@ -525,21 +525,33 @@ private fun UpdateBannerCard(state: UpdateBannerState) {
     val downloading = state is UpdateBannerState.Downloading
     val title: String
     val subtitle: String
+    val version: String
+    val notes: String
     when (state) {
         is UpdateBannerState.Available -> {
-            title = "My大工有新版本 ${state.info.version}"
+            version = state.info.version
+            notes = state.info.releaseNotes
+            title = "My大工有新版本 $version"
             subtitle = "点击此处下载并更新"
         }
         is UpdateBannerState.Downloading -> {
-            title = "正在预载新版本 ${state.version}"
+            version = state.version
+            notes = state.notes
+            title = "正在下载新版本 $version"
             subtitle = if (state.percent >= 0) "已下载 ${state.percent}%" else "正在下载…"
         }
         is UpdateBannerState.Ready -> {
-            title = "My大工新版本 ${state.version} 已预载完成"
+            version = state.version
+            notes = state.notes
+            title = "My大工新版本 $version 下载完成"
             subtitle = "点击此处安装"
         }
         UpdateBannerState.Hidden -> return
     }
+    var notesExpanded by remember(version) { mutableStateOf(false) }
+    var notesCanExpand by remember(version) { mutableStateOf(false) }
+    val noteText = notes.ifBlank { "新版本已发布。" }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -587,6 +599,29 @@ private fun UpdateBannerCard(state: UpdateBannerState) {
                     )
                 }
             }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = noteText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                maxLines = if (notesExpanded) Int.MAX_VALUE else 5,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!notesExpanded && result.hasVisualOverflow) notesCanExpand = true
+                }
+            )
+            if (notesCanExpand || notesExpanded) {
+                Text(
+                    text = if (notesExpanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clickable { notesExpanded = !notesExpanded }
+                )
+            }
+
             if (state is UpdateBannerState.Downloading) {
                 Spacer(Modifier.height(8.dp))
                 if (state.percent >= 0) {

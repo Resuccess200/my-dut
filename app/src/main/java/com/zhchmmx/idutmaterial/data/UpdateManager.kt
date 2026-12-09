@@ -37,8 +37,8 @@ sealed class UpdateUiState {
 sealed class UpdateBannerState {
     object Hidden : UpdateBannerState()
     data class Available(val info: UpdateInfo) : UpdateBannerState()
-    data class Downloading(val version: String, val percent: Int) : UpdateBannerState()
-    data class Ready(val version: String, val file: File) : UpdateBannerState()
+    data class Downloading(val version: String, val notes: String, val percent: Int) : UpdateBannerState()
+    data class Ready(val version: String, val notes: String, val file: File) : UpdateBannerState()
 }
 
 /**
@@ -63,7 +63,7 @@ object UpdateManager {
         val result = UpdateRepository.check(BuildConfig.VERSION_NAME)
         checking = false
         if (result is UpdateCheckResult.Available) {
-            prepareBanner(context, result.info)
+            prepareBanner(context, result.info, autoDownload = !manual)
         } else {
             _banner.value = UpdateBannerState.Hidden
         }
@@ -84,15 +84,15 @@ object UpdateManager {
         }
     }
 
-    /** 有更新时亮横幅；已预载过直接可安装，WiFi 下自动开始静默下载。 */
-    private fun prepareBanner(context: Context, info: UpdateInfo) {
+    /** 有更新时亮横幅；已下载过直接可安装，自动检查且 WiFi 下开始静默下载。 */
+    private fun prepareBanner(context: Context, info: UpdateInfo, autoDownload: Boolean) {
         val cached = cachedApk(context, info.version)
         if (cached != null) {
-            _banner.value = UpdateBannerState.Ready(info.version, cached)
+            _banner.value = UpdateBannerState.Ready(info.version, info.releaseNotes, cached)
             return
         }
         _banner.value = UpdateBannerState.Available(info)
-        if (isOnWifi(context)) {
+        if (autoDownload && isOnWifi(context)) {
             download(context, info, silent = true)
         }
     }
@@ -102,13 +102,13 @@ object UpdateManager {
         downloadJob?.cancel()
         downloadJob = scope.launch {
             if (silent) {
-                _banner.value = UpdateBannerState.Downloading(info.version, -1)
+                _banner.value = UpdateBannerState.Downloading(info.version, info.releaseNotes, -1)
             } else {
                 _state.value = UpdateUiState.Downloading(info.version, -1)
             }
             val file = downloadWithMirrors(context, info) { percent ->
                 if (silent) {
-                    _banner.value = UpdateBannerState.Downloading(info.version, percent)
+                    _banner.value = UpdateBannerState.Downloading(info.version, info.releaseNotes, percent)
                 } else {
                     _state.value = UpdateUiState.Downloading(info.version, percent)
                 }
@@ -124,7 +124,7 @@ object UpdateManager {
             }
             if (silent) {
                 cleanOldApks(context, file)
-                _banner.value = UpdateBannerState.Ready(info.version, file)
+                _banner.value = UpdateBannerState.Ready(info.version, info.releaseNotes, file)
             } else {
                 install(context, file)
             }
@@ -145,7 +145,7 @@ object UpdateManager {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        // 校园 WiFi 未登录时没有真实外网，等验证通过再预载，避免白跑一轮镜像。
+        // 校园 WiFi 未登录时没有真实外网，等验证通过再下载，避免白跑一轮镜像。
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
