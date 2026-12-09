@@ -19,11 +19,13 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +55,8 @@ import com.zhchmmx.idutmaterial.data.ModuleCatalog
 import com.zhchmmx.idutmaterial.data.NetworkRepository
 import com.zhchmmx.idutmaterial.data.OfficialServiceStore
 import com.zhchmmx.idutmaterial.data.ScheduleRepository
+import com.zhchmmx.idutmaterial.data.UpdateBannerState
+import com.zhchmmx.idutmaterial.data.UpdateManager
 import com.zhchmmx.idutmaterial.notification.ExamTimeParser
 import com.zhchmmx.idutmaterial.notification.ReminderScheduler
 import com.zhchmmx.idutmaterial.web.AcademicKind
@@ -339,11 +344,19 @@ fun HomeScreen(
         if (loggedIn) AuthManager.displayName(context) else null
     }
 
+    val updateBanner by UpdateManager.banner.collectAsState()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        if (updateBanner !is UpdateBannerState.Hidden) {
+            item {
+                UpdateBannerCard(state = updateBanner)
+            }
+        }
+
         item {
             Column {
                 Text(
@@ -499,6 +512,93 @@ fun HomeScreen(
             onReset = { updateShortcuts(HomeShortcutStore.defaultIds()) },
             onDismiss = { showShortcutEditor = false }
         )
+    }
+}
+
+/**
+ * 首页顶部的更新横幅：有更新常驻；WiFi 下自动预载并显示进度；
+ * 预载完成点击安装，未预载点击下载。全程不弹窗。
+ */
+@Composable
+private fun UpdateBannerCard(state: UpdateBannerState) {
+    val context = LocalContext.current
+    val downloading = state is UpdateBannerState.Downloading
+    val title: String
+    val subtitle: String
+    when (state) {
+        is UpdateBannerState.Available -> {
+            title = "My大工有新版本 ${state.info.version}"
+            subtitle = "点击此处下载并更新"
+        }
+        is UpdateBannerState.Downloading -> {
+            title = "正在预载新版本 ${state.version}"
+            subtitle = if (state.percent >= 0) "已下载 ${state.percent}%" else "正在下载…"
+        }
+        is UpdateBannerState.Ready -> {
+            title = "My大工新版本 ${state.version} 已预载完成"
+            subtitle = "点击此处安装"
+        }
+        UpdateBannerState.Hidden -> return
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !downloading) {
+                when (state) {
+                    is UpdateBannerState.Available ->
+                        UpdateManager.download(context, state.info, silent = true)
+                    is UpdateBannerState.Ready -> UpdateManager.installReady(context)
+                    else -> Unit
+                }
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdateAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    )
+                }
+                if (!downloading) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (state is UpdateBannerState.Downloading) {
+                Spacer(Modifier.height(8.dp))
+                if (state.percent >= 0) {
+                    LinearProgressIndicator(
+                        progress = { state.percent / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
 }
 

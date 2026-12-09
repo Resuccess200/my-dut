@@ -90,14 +90,36 @@ object MessageRepository {
             // 否则上一轮通知过的消息会在下一轮轮询时被清掉。
             val oldIds = cached.map { it.id }.toSet()
             val added = received.filter { it.id !in oldIds }
-            val inbox = (received + cached.filter { it.id !in received.map { m -> m.id }.toSet() })
+            val cachedById = cached.associateBy { it.id }
+            // 服务端每次都会把消息重新下发成未读，已读状态只存在本地；
+            // 合并时保留本地的已读，否则点过之后下一轮轮询红点又会回来。
+            val receivedWithReadState = received.map { message ->
+                if (cachedById[message.id]?.isRead == true) {
+                    message.copy(isRead = true)
+                } else {
+                    message
+                }
+            }
+            val inbox = (receivedWithReadState + cached.filter { it.id !in received.map { m -> m.id }.toSet() })
                 .sortedByDescending { it.timeMillis }
                 .take(MAX_CACHE)
-            trace.append(" => 新到 ").append(added.size).append(" 条，收件箱 ").append(inbox.size).append(" 条")
+            // 轮询过程中用户可能刚好点了已读，写缓存前再读一次最新状态，避免被这轮结果覆盖。
+            val latestReadIds = loadCache(context).asSequence()
+                .filter { it.isRead }
+                .map { it.id }
+                .toSet()
+            val finalInbox = if (latestReadIds.isEmpty()) {
+                inbox
+            } else {
+                inbox.map { message ->
+                    if (message.id in latestReadIds) message.copy(isRead = true) else message
+                }
+            }
+            trace.append(" => 新到 ").append(added.size).append(" 条，收件箱 ").append(finalInbox.size).append(" 条")
 
             val initialized = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_INITIALIZED, false)
-            saveCache(context, inbox)
+            saveCache(context, finalInbox)
             if (notifyNew && initialized && AppSettings.isMessageNotifyEnabled(context)) {
                 added.take(5).forEach { message ->
                     runCatching {
@@ -113,8 +135,8 @@ object MessageRepository {
                     .apply()
             }
             MessageFeed(
-                messages = inbox,
-                unreadCount = inbox.count { !it.isRead },
+                messages = finalInbox,
+                unreadCount = finalInbox.count { !it.isRead },
                 fromCache = false,
                 syncTrace = saveTrace(context, trace)
             )
@@ -143,14 +165,16 @@ object MessageRepository {
             val skey = AuthManager.skey(context).orEmpty()
             if (skey.isBlank()) throw MessageAuthMissingException()
             val detail = fetchMessage(context, skey, remoteId) ?: return@withContext null
+            val current = loadCache(context)
+            val currentRead = current.firstOrNull { it.id == message.id }?.isRead == true
             val merged = detail.copy(
                 id = message.id,
                 remoteId = remoteId,
                 title = detail.title.ifBlank { message.title },
                 source = detail.source.ifBlank { message.source },
-                timeMillis = if (detail.timeMillis > 0L) detail.timeMillis else message.timeMillis
+                timeMillis = if (detail.timeMillis > 0L) detail.timeMillis else message.timeMillis,
+                isRead = message.isRead || detail.isRead || currentRead
             )
-            val current = loadCache(context)
             if (current.any { it.id == message.id }) {
                 saveCache(
                     context,
@@ -166,6 +190,27 @@ object MessageRepository {
             .remove(KEY_MESSAGES_ACCOUNT)
             .remove(KEY_INITIALIZED)
             .apply()
+    }
+
+    /** 本地已读：服务端没有稳定的单条已读接口，先把本地缓存和红点消掉。 */
+    fun markRead(context: Context, id: String): List<CampusMessage> {
+        val current = loadCache(context)
+        if (current.none { it.id == id && !it.isRead }) return current
+        val updated = current.map { message ->
+            if (message.id == id) message.copy(isRead = true) else message
+        }
+        saveCache(context, updated)
+        return updated
+    }
+
+    fun markAllRead(context: Context): List<CampusMessage> {
+        val current = loadCache(context)
+        if (current.none { !it.isRead }) return current
+        val updated = current.map { message ->
+            if (message.isRead) message else message.copy(isRead = true)
+        }
+        saveCache(context, updated)
+        return updated
     }
 
     /**

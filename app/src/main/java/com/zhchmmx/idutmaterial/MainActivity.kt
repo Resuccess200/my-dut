@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -107,6 +109,9 @@ private fun AppRoot(startTab: Int = 0) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(startTab) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var unreadCount by remember {
+        mutableIntStateOf(MessageRepository.cached(context).count { !it.isRead })
+    }
     val loggedIn by LoginBus.state.collectAsState()
     val updateState by UpdateManager.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -120,6 +125,7 @@ private fun AppRoot(startTab: Int = 0) {
         // 应用在前台时每分钟同步一次消息；后台由 AlarmManager 兜底。
         while (true) {
             runCatching { MessageRepository.poll(context, notifyNew = true) }
+                .onSuccess { unreadCount = it.unreadCount }
             kotlinx.coroutines.delay(60_000L)
         }
     }
@@ -234,7 +240,25 @@ private fun AppRoot(startTab: Int = 0) {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (unreadCount > 0) {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ) {
+                                        Text(
+                                            if (unreadCount > 99) "99+"
+                                            else unreadCount.toString()
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Outlined.MailOutline, contentDescription = null)
+                        }
+                    },
                     label = { Text("消息") }
                 )
                 NavigationBarItem(
@@ -267,7 +291,8 @@ private fun AppRoot(startTab: Int = 0) {
 
                 1 -> MessagesScreen(
                     refreshKey = refreshKey,
-                    onLogin = openLogin
+                    onLogin = openLogin,
+                    onUnreadCountChange = { unreadCount = it }
                 )
 
                 2 -> ServicesScreen(

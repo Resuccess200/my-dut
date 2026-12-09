@@ -28,10 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -86,7 +86,8 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun MessagesScreen(
     refreshKey: Int,
-    onLogin: () -> Unit
+    onLogin: () -> Unit,
+    onUnreadCountChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     var localRefresh by remember { mutableIntStateOf(0) }
@@ -114,6 +115,26 @@ fun MessagesScreen(
 
     val messages = feed?.messages.orEmpty()
     val unread = feed?.unreadCount ?: messages.count { !it.isRead }
+
+    LaunchedEffect(unread, feed != null) {
+        if (feed != null) onUnreadCountChange(unread)
+    }
+
+    fun markMessageRead(message: CampusMessage) {
+        val updated = MessageRepository.markRead(context, message.id)
+        feed = feed?.copy(
+            messages = updated,
+            unreadCount = updated.count { !it.isRead }
+        )
+    }
+
+    fun markAllRead() {
+        val updated = MessageRepository.markAllRead(context)
+        feed = feed?.copy(
+            messages = updated,
+            unreadCount = updated.count { !it.isRead }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -154,6 +175,12 @@ fun MessagesScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                TextButton(
+                    onClick = { markAllRead() },
+                    enabled = unread > 0
+                ) {
+                    Text("全部已读")
                 }
                 IconButton(onClick = { localRefresh += 1 }) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "刷新消息")
@@ -263,13 +290,14 @@ fun MessagesScreen(
                     MessageCard(
                         message = message,
                         onClick = {
+                            markMessageRead(message)
                             // 结构化正文里带原文链接的，直接打开原文；
                             // 只有标题 / 正文 / 图片的，才进详情面板。
                             val url = MessageContent.primaryUrl(message.content)
                             if (url.isNotBlank()) {
                                 openWeb(context, url, message.title)
                             } else {
-                                selectedMessage = message
+                                selectedMessage = message.copy(isRead = true)
                             }
                         }
                     )
@@ -617,7 +645,7 @@ private fun MessageDetailSheet(message: CampusMessage, onDismiss: () -> Unit) {
 private fun messageIcon(message: CampusMessage) = when {
     message.type.contains("通知") -> Icons.Outlined.Campaign
     message.type.contains("办事") || message.type.contains("审批") -> Icons.Outlined.ReceiptLong
-    message.type.contains("系统") -> Icons.Outlined.CheckCircle
+    message.type.contains("系统") -> Icons.Outlined.Notifications
     else -> Icons.Outlined.NotificationsActive
 }
 
