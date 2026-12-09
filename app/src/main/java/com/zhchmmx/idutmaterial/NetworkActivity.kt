@@ -1,5 +1,6 @@
 package com.zhchmmx.idutmaterial
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,12 +13,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.zhchmmx.idutmaterial.data.AppSettings
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.Campus
 import com.zhchmmx.idutmaterial.data.ModuleCatalog
 import com.zhchmmx.idutmaterial.data.NetworkRepository
 import com.zhchmmx.idutmaterial.ui.NetworkScreen
 import com.zhchmmx.idutmaterial.ui.NetworkUiState
 import com.zhchmmx.idutmaterial.web.NetworkWebReader
+import com.zhchmmx.idutmaterial.web.PanjinSsoWebReader
 import com.zhchmmx.idutmaterial.ui.theme.IdutTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,15 +34,19 @@ import kotlinx.coroutines.withContext
  */
 class NetworkActivity : ComponentActivity() {
 
+    private var campus by mutableStateOf(Campus.MAIN)
     private var state by mutableStateOf<NetworkUiState>(NetworkUiState.Loading)
     private var webReader: NetworkWebReader? = null
+    private var panjinReader: PanjinSsoWebReader? = null
     private var loadJob: Job? = null
     private var generation = 0
     private var resumedOnce = false
+    private var pendingRefreshOnResume = false
     private var lastAutoRefreshAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        campus = AppSettings.campus(this)
         enableEdgeToEdge()
         setContent {
             IdutTheme {
@@ -46,20 +54,29 @@ class NetworkActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    val isPanjin = campus == Campus.PANJIN
                     NetworkScreen(
+                        campus = campus,
                         state = state,
+                        showNetPay = !isPanjin,
                         onBack = { finish() },
                         onRefresh = { load() },
+                        onLogin = {
+                            pendingRefreshOnResume = true
+                            startActivity(Intent(this@NetworkActivity, LoginActivity::class.java))
+                        },
                         onOpenWeb = {
+                            pendingRefreshOnResume = true
                             AuthManager.injectSession(this@NetworkActivity)
                             openWeb(
                                 this@NetworkActivity,
-                                ModuleCatalog.NETWORK_SELF,
-                                "网络自助（网页版）",
+                                if (isPanjin) ModuleCatalog.PANJIN_NETWORK_SELF else ModuleCatalog.NETWORK_SELF,
+                                if (isPanjin) "盘锦网络自助（网页版）" else "网络自助（网页版）",
                                 false
                             )
                         },
                         onNetPay = {
+                            pendingRefreshOnResume = true
                             AuthManager.injectSession(this@NetworkActivity)
                             openWeb(
                                 this@NetworkActivity,
@@ -79,8 +96,15 @@ class NetworkActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val latestCampus = AppSettings.campus(this)
+        val campusChanged = latestCampus != campus
+        campus = latestCampus
         val now = System.currentTimeMillis()
-        if (resumedOnce && webReader == null && now - lastAutoRefreshAt >= 30_000L) {
+        val busy = webReader != null || panjinReader != null
+        if (campusChanged || pendingRefreshOnResume ||
+            (resumedOnce && !busy && now - lastAutoRefreshAt >= 30_000L)
+        ) {
+            pendingRefreshOnResume = false
             load()
         }
         resumedOnce = true
@@ -92,6 +116,8 @@ class NetworkActivity : ComponentActivity() {
         loadJob = null
         webReader?.cancel()
         webReader = null
+        panjinReader?.cancel()
+        panjinReader = null
         super.onDestroy()
     }
 
@@ -102,15 +128,24 @@ class NetworkActivity : ComponentActivity() {
     private fun load() {
         generation += 1
         val current = generation
+        val activeCampus = AppSettings.campus(this)
+        campus = activeCampus
         lastAutoRefreshAt = System.currentTimeMillis()
         loadJob?.cancel()
         webReader?.cancel()
         webReader = null
+        panjinReader?.cancel()
+        panjinReader = null
 
-        NetworkRepository.cached(this)?.let {
-            state = NetworkUiState.Content(it, fromCache = true)
+        NetworkRepository.cached(this, activeCampus)?.let {
+            state = NetworkUiState.Content(it, fromCache = true, refreshing = true)
         } ?: run {
             state = NetworkUiState.Loading
+        }
+
+        if (activeCampus == Campus.PANJIN) {
+            loadPanjin(current)
+            return
         }
 
         loadJob = lifecycleScope.launch {
@@ -131,11 +166,70 @@ class NetworkActivity : ComponentActivity() {
                     )
                 }
 
+                is NetworkRepository.Result.NeedLogin -> {
+                    val cache = NetworkRepository.cached(this@NetworkActivity, Campus.MAIN)
+                    state = if (cache != null) {
+                        NetworkUiState.Content(cache, fromCache = true, needLogin = true, notice = result.message)
+                    } else {
+                        NetworkUiState.Failure(result.message, needLogin = true)
+                    }
+                }
+
                 is NetworkRepository.Result.Error -> {
-                    NetworkRepository.cached(this@NetworkActivity)?.let {
-                        state = NetworkUiState.Content(it, fromCache = true)
+                    NetworkRepository.cached(this@NetworkActivity, Campus.MAIN)?.let {
+                        state = NetworkUiState.Content(it, fromCache = true, refreshing = true)
                     }
                     loadViaWeb(current)
+                }
+            }
+        }
+    }
+
+    private fun loadPanjin(generationAtStart: Int) {
+        loadJob = lifecycleScope.launch {
+            val result = PanjinSsoWebReader.fetchWithSso(
+                activity = this@NetworkActivity,
+                context = this@NetworkActivity,
+                webTimeoutMs = 30_000L,
+                onReaderChanged = { reader ->
+                    if (generationAtStart == generation) {
+                        panjinReader = reader
+                    }
+                }
+            )
+            if (generationAtStart != generation) return@launch
+            panjinReader = null
+            when (result) {
+                is NetworkRepository.Result.Ok -> {
+                    NetworkRepository.cache(this@NetworkActivity, result.status)
+                    state = NetworkUiState.Content(result.status, fromCache = false)
+                }
+
+                is NetworkRepository.Result.NeedLogin -> {
+                    val cache = NetworkRepository.cached(this@NetworkActivity, Campus.PANJIN)
+                    state = if (cache != null) {
+                        NetworkUiState.Content(
+                            status = cache,
+                            fromCache = true,
+                            needLogin = true,
+                            notice = result.message
+                        )
+                    } else {
+                        NetworkUiState.Failure(result.message, needLogin = true)
+                    }
+                }
+
+                is NetworkRepository.Result.Error -> {
+                    val cache = NetworkRepository.cached(this@NetworkActivity, Campus.PANJIN)
+                    state = if (cache != null) {
+                        NetworkUiState.Content(
+                            status = cache,
+                            fromCache = true,
+                            notice = result.message
+                        )
+                    } else {
+                        NetworkUiState.Failure(result.message)
+                    }
                 }
             }
         }

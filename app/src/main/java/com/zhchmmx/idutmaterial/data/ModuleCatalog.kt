@@ -62,6 +62,8 @@ object ModuleCatalog {
         "https://api.m.dlut.edu.cn/oauth/authorize?client_id=9qXqHnRQuhhViycC" +
             "&redirect_uri=https%3a%2f%2flightapp.m.dlut.edu.cn%2fcheck%2fnethelp" +
             "&response_type=code&scope=base_api&state=dlut"
+    const val PANJIN_NETWORK_SELF = "http://pjrz.dlut.edu.cn/sam-self/"
+    const val PANJIN_NETWORK_INDEX = "http://pjrz.dlut.edu.cn/sam-self/index"
     const val SMART_XUEGONG = ""
     /**
      * 校园地图。原站是 http，浏览器会直接拒掉 geolocation，

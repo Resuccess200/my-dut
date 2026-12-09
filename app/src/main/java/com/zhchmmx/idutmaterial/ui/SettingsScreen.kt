@@ -34,10 +34,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Message
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.zhchmmx.idutmaterial.data.AppSettings
+import com.zhchmmx.idutmaterial.data.Campus
 import com.zhchmmx.idutmaterial.data.Diagnostics
 import com.zhchmmx.idutmaterial.data.MessageRepository
 import com.zhchmmx.idutmaterial.data.NetworkRepository
@@ -68,6 +72,7 @@ import com.zhchmmx.idutmaterial.notification.ReminderScheduler
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val campus by remember(context) { AppSettings.campusFlow(context) }.collectAsState()
     var courseReminder by remember { mutableStateOf(AppSettings.isCourseReminderEnabled(context)) }
     var examReminder by remember { mutableStateOf(AppSettings.isExamReminderEnabled(context)) }
     var messageNotify by remember { mutableStateOf(AppSettings.isMessageNotifyEnabled(context)) }
@@ -113,6 +118,69 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 AppearanceSettings(context)
+            }
+
+            item {
+                Text(
+                    "校区",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Outlined.School,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("校园网校区", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (campus == Campus.PANJIN) {
+                                        "盘锦校区：锐捷自助中心（自动走统一认证 SSO）"
+                                    } else {
+                                        "主校区：Dr.COM 接口与微哨网络自助"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Campus.entries.forEach { option ->
+                                FilterChip(
+                                    selected = campus == option,
+                                    onClick = {
+                                        if (campus != option) {
+                                            AppSettings.setCampus(context, option)
+                                            Toast.makeText(
+                                                context,
+                                                "已切换到${option.label}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    label = { Text(option.label) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             item {
