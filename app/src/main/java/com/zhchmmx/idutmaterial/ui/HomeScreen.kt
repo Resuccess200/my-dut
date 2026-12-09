@@ -46,7 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.ComponentActivity
+import com.zhchmmx.idutmaterial.data.AppSettings
 import com.zhchmmx.idutmaterial.data.AuthManager
+import com.zhchmmx.idutmaterial.data.Campus
 import com.zhchmmx.idutmaterial.data.CampusModule
 import com.zhchmmx.idutmaterial.data.CardRepository
 import com.zhchmmx.idutmaterial.data.ExamData
@@ -64,6 +66,7 @@ import com.zhchmmx.idutmaterial.web.AcademicLoadResult
 import com.zhchmmx.idutmaterial.web.AcademicWebReader
 import com.zhchmmx.idutmaterial.web.CardBalanceWebReader
 import com.zhchmmx.idutmaterial.web.NetworkWebReader
+import com.zhchmmx.idutmaterial.web.PanjinSsoWebReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -113,11 +116,13 @@ fun HomeScreen(
     }
     var now by remember { mutableStateOf(LocalTime.now()) }
     var needWebBalance by remember { mutableStateOf(false) }
+    val campus by remember(context) { AppSettings.campusFlow(context) }.collectAsState()
     var networkStatus by remember { mutableStateOf<NetworkRepository.Status?>(null) }
     var networkHint by remember { mutableStateOf("正在读取流量…") }
     var examData by remember { mutableStateOf<ExamData?>(null) }
     var examReader by remember { mutableStateOf<AcademicWebReader?>(null) }
     var networkWebReader by remember { mutableStateOf<NetworkWebReader?>(null) }
+    var panjinWebReader by remember { mutableStateOf<PanjinSsoWebReader?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -231,11 +236,50 @@ fun HomeScreen(
         needWebBalance = false
     }
 
-    LaunchedEffect(refreshKey) {
-        NetworkRepository.cached(context)?.let {
-            networkStatus = it
-            networkHint = "上次同步"
+    LaunchedEffect(refreshKey, loggedIn, campus) {
+        networkWebReader?.cancel()
+        networkWebReader = null
+        panjinWebReader?.cancel()
+        panjinWebReader = null
+
+        val cachedNet = NetworkRepository.cached(context, campus)
+        networkStatus = cachedNet
+        networkHint = when {
+            cachedNet != null -> "上次同步"
+            campus == Campus.PANJIN && !loggedIn -> "登录后查看"
+            campus == Campus.PANJIN -> "正在同步盘锦校园网…"
+            else -> "正在读取流量…"
         }
+
+        if (campus == Campus.PANJIN) {
+            val result = PanjinSsoWebReader.fetchWithSso(
+                activity = context as? ComponentActivity,
+                context = context,
+                webTimeoutMs = 25_000L,
+                onReaderChanged = { panjinWebReader = it }
+            )
+            when (result) {
+                is NetworkRepository.Result.Ok -> {
+                    NetworkRepository.cache(context, result.status)
+                    networkStatus = result.status
+                    networkHint = ""
+                }
+
+                is NetworkRepository.Result.NeedLogin -> {
+                    networkHint = when {
+                        networkStatus != null -> "上次同步 · 登录已过期"
+                        loggedIn -> "点一下重新登录同步"
+                        else -> "登录后查看"
+                    }
+                }
+
+                is NetworkRepository.Result.Error -> {
+                    networkHint = if (networkStatus == null) "流量数据没读到" else "上次同步 · 刷新失败"
+                }
+            }
+            return@LaunchedEffect
+        }
+
         val result = withContext(Dispatchers.IO) {
             NetworkRepository.load(context.applicationContext)
         }
@@ -245,6 +289,10 @@ fun HomeScreen(
                 NetworkRepository.cache(context, stable)
                 networkStatus = stable
                 networkHint = if (stable === result.status) "" else "上次同步"
+            }
+
+            is NetworkRepository.Result.NeedLogin -> {
+                networkHint = if (networkStatus == null) "登录后查看" else "上次同步 · 登录已过期"
             }
 
             is NetworkRepository.Result.Error -> {
@@ -290,6 +338,8 @@ fun HomeScreen(
             examReader = null
             networkWebReader?.cancel()
             networkWebReader = null
+            panjinWebReader?.cancel()
+            panjinWebReader = null
         }
     }
 
@@ -400,8 +450,10 @@ fun HomeScreen(
 
         item {
             HomeNetworkCard(
+                campus = campus,
                 status = networkStatus,
                 hint = networkHint,
+                loggedIn = loggedIn,
                 onClick = { networkModule?.let(onOpenModule) }
             )
         }
@@ -639,8 +691,10 @@ private fun UpdateBannerCard(state: UpdateBannerState) {
 
 @Composable
 private fun HomeNetworkCard(
+    campus: Campus,
     status: NetworkRepository.Status?,
     hint: String,
+    loggedIn: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
@@ -670,13 +724,19 @@ private fun HomeNetworkCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "校园网流量",
+                    text = if (campus == Campus.PANJIN) "校园网流量 · 盘锦" else "校园网流量",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = status?.let { "剩余 ${NetworkUnit.GB.format(it.remainingBytes)}" } ?: hint,
+                    text = status?.let {
+                        if (it.totalBytes > 0L) {
+                            "剩余 ${NetworkUnit.GB.format(it.remainingBytes)}"
+                        } else {
+                            "已用 ${NetworkUnit.GB.format(it.usedBytes)}"
+                        }
+                    } ?: hint,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -685,9 +745,17 @@ private fun HomeNetworkCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = status?.let {
-                        val feeText = it.feeYuan?.let { fee -> "¥$fee" } ?: "—"
-                        "已用 ${NetworkUnit.GB.format(it.usedBytes)} · 网费 $feeText"
-                    } ?: "点一下查看详情",
+                        val feeText = it.feeDisplayText()
+                        if (it.totalBytes > 0L) {
+                            "已用 ${NetworkUnit.GB.format(it.usedBytes)} · 网费 $feeText"
+                        } else {
+                            "网费 $feeText"
+                        }
+                    } ?: if (campus == Campus.PANJIN && !loggedIn) {
+                        "登录后自动通过统一认证同步"
+                    } else {
+                        "点一下查看详情"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
