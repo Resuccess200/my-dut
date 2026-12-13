@@ -99,7 +99,11 @@ fun HomeScreen(
     val examModule = ModuleCatalog.byId("exam")
 
     // 默认入口是启动后异步补进来的，refreshKey 变了要重新读一次本地列表。
-    var shortcutIds by remember(refreshKey) { mutableStateOf(HomeShortcutStore.load(context)) }
+    // 服务页长按加首页只改存储、不会重建首页，所以还要跟着版本号重读。
+    val shortcutVersion by HomeShortcutStore.version.collectAsState()
+    var shortcutIds by remember(refreshKey, shortcutVersion) {
+        mutableStateOf(HomeShortcutStore.load(context))
+    }
     val allModules = remember(refreshKey) {
         ModuleCatalog.modules + OfficialServiceStore.load(context)
     }
@@ -529,7 +533,22 @@ fun HomeScreen(
             item {
                 ModuleGrid(
                     modules = shortcuts,
-                    onOpen = onOpenModule
+                    onOpen = onOpenModule,
+                    onReorder = { from, to ->
+                        if (from in shortcutIds.indices && to in shortcutIds.indices) {
+                            val mutable = shortcutIds.toMutableList()
+                            val item = mutable.removeAt(from)
+                            mutable.add(to, item)
+                            updateShortcuts(mutable)
+                        }
+                    }
+                )
+            }
+            item {
+                Text(
+                    text = "长按图标可以拖动排序，点「编辑」可以增删。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -539,14 +558,6 @@ fun HomeScreen(
         HomeShortcutEditorSheet(
             shortcuts = shortcuts,
             allModules = allModules,
-            onMove = { from, to ->
-                if (from in shortcutIds.indices && to in shortcutIds.indices) {
-                    val mutable = shortcutIds.toMutableList()
-                    val item = mutable.removeAt(from)
-                    mutable.add(to, item)
-                    updateShortcuts(mutable)
-                }
-            },
             onRemove = { id -> updateShortcuts(shortcutIds - id) },
             onAdd = { id ->
                 if (allModules.any { it.id == id } && id !in shortcutIds) {

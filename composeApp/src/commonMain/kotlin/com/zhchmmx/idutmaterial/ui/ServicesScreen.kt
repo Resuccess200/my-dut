@@ -29,9 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.zhchmmx.idutmaterial.compat.LocalContext
+import com.zhchmmx.idutmaterial.compat.toast
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zhchmmx.idutmaterial.data.CampusModule
+import com.zhchmmx.idutmaterial.data.HomeShortcutStore
 import com.zhchmmx.idutmaterial.data.ModuleCatalog
 import com.zhchmmx.idutmaterial.data.ModuleCategory
 import com.zhchmmx.idutmaterial.data.ModuleOrigin
@@ -79,6 +81,11 @@ fun ServicesScreen(
                     Text(
                         text = "${allModules.size} 个校园服务入口",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "长按任意服务可以加到首页",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -133,6 +140,16 @@ fun ServicesScreen(
                             { onRemoveOfficial(module) }
                         } else {
                             null
+                        },
+                        // 长按直接加进首页，不用再绕到编辑面板里勾。
+                        onLongClick = {
+                            val current = HomeShortcutStore.load(context)
+                            if (module.id in current) {
+                                toast(context, "「${module.name}」已经在首页了")
+                            } else {
+                                HomeShortcutStore.save(context, current + module.id)
+                                toast(context, "已把「${module.name}」加到首页")
+                            }
                         }
                     )
                 }

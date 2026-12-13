@@ -18,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,7 +41,6 @@ import com.zhchmmx.idutmaterial.data.CampusModule
 fun HomeShortcutEditorSheet(
     shortcuts: List<CampusModule>,
     allModules: List<CampusModule>,
-    onMove: (Int, Int) -> Unit,
     onRemove: (String) -> Unit,
     onAdd: (String) -> Unit,
     onReset: () -> Unit,
@@ -80,7 +77,7 @@ fun HomeShortcutEditorSheet(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "用箭头调整顺序，也可以从下面的服务列表里添加。",
+                            text = "回首页长按图标就能拖动排序；这里负责增删。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -112,13 +109,8 @@ fun HomeShortcutEditorSheet(
                 }
             } else {
                 items(shortcuts, key = { "current-${it.id}" }) { module ->
-                    val index = shortcuts.indexOf(module)
                     ShortcutManageRow(
                         module = module,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < shortcuts.lastIndex,
-                        onMoveUp = { onMove(index, index - 1) },
-                        onMoveDown = { onMove(index, index + 1) },
                         onRemove = { onRemove(module.id) }
                     )
                 }
@@ -162,10 +154,6 @@ fun HomeShortcutEditorSheet(
 @Composable
 private fun ShortcutManageRow(
     module: CampusModule,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
     onRemove: () -> Unit
 ) {
     Surface(
@@ -195,12 +183,6 @@ private fun ShortcutManageRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
-            }
-            IconButton(enabled = canMoveUp, onClick = onMoveUp) {
-                Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "上移")
-            }
-            IconButton(enabled = canMoveDown, onClick = onMoveDown) {
-                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "下移")
             }
             IconButton(onClick = onRemove) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "从首页移除")
