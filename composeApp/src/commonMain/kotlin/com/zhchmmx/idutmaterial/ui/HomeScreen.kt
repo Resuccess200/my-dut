@@ -247,8 +247,9 @@ fun HomeScreen(
     }
 
     LaunchedEffect(refreshKey, loggedIn, campus) {
-        NetworkRepository.cached(context, campus)?.let {
-            networkStatus = it
+        val cachedStatus = NetworkRepository.cached(context, campus)
+        networkStatus = cachedStatus
+        if (cachedStatus != null) {
             networkHint = "上次同步"
         }
 
@@ -727,7 +728,10 @@ private fun HomeNetworkCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = status?.let { "剩余 ${NetworkUnit.GB.format(it.remainingBytes)}" } ?: hint,
+                    text = status?.let {
+                        if (it.totalBytes > 0L) "剩余 ${NetworkUnit.GB.format(it.remainingBytes)}"
+                        else "已用 ${NetworkUnit.GB.format(it.usedBytes)}"
+                    } ?: hint,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -736,8 +740,12 @@ private fun HomeNetworkCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = status?.let {
-                        val feeText = it.feeYuan?.let { fee -> "¥$fee" } ?: "—"
-                        "已用 ${NetworkUnit.GB.format(it.usedBytes)} · 网费 $feeText"
+                        val feeText = it.feeDisplayText()
+                        if (it.totalBytes > 0L) {
+                            "已用 ${NetworkUnit.GB.format(it.usedBytes)} · 网费 $feeText"
+                        } else {
+                            "网费 $feeText"
+                        }
                     } ?: "点一下查看详情",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -3,6 +3,7 @@ package com.zhchmmx.idut.platform
 import com.zhchmmx.idut.util.nowMillis
 import com.zhchmmx.idutmaterial.compat.PlatformLock
 import com.zhchmmx.idutmaterial.compat.WebHost
+import com.zhchmmx.idutmaterial.compat.rootViewController
 import com.zhchmmx.idut.util.urlHost
 import kotlinx.cinterop.CPointerVarOf
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -441,9 +442,13 @@ actual suspend fun createHiddenWebEngine(host: WebHost?, userAgent: String): Hid
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.defaultDataStore()
         val view = WKWebView(
-            frame = CGRectMake(0.0, 0.0, 360.0, 640.0),
+            frame = CGRectMake(-10000.0, 0.0, 360.0, 640.0),
             configuration = configuration
         )
         view.customUserAgent = userAgent
+        view.alpha = 0.01
+        view.userInteractionEnabled = false
+        // 挂到当前视图树但移出可视区，避免未 attached 的 WKWebView 在 iOS 上被节流导致 SPA 渲染/点击失效。
+        rootViewController()?.view?.addSubview(view)
         HiddenWebEngine(view)
     }

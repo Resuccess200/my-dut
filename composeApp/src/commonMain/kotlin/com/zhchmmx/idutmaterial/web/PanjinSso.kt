@@ -100,7 +100,7 @@ object PanjinLogin {
         timeoutMs: Long
     ): Outcome {
         AuthManager.injectSession(context)
-        CookieBridge.flushAsync()
+        CookieBridge.flush()
         val engine = runCatching {
             createHiddenWebEngine(host, DESKTOP_UA)
         }.getOrElse { return Outcome.Error("无法创建离屏页面，请重试或打开网页版") }
@@ -125,7 +125,8 @@ object PanjinLogin {
             val payload = parseJson(raw) ?: return null
             return when (payload.optString("stage")) {
                 "self_ok" -> {
-                    CookieBridge.flushAsync()
+                    CookieBridge.flush()
+                    runCatching { CookieBridge.syncFromPlatform() }
                     Outcome.Authenticated(payload.optString("overview").takeIf { it.startsWith("{") })
                 }
 

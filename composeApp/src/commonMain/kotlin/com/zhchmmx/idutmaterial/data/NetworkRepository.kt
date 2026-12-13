@@ -317,11 +317,12 @@ object NetworkRepository {
             put("Cookie", cookie)
             if (!token.isNullOrBlank()) put("Authorization", "Bearer $token")
         }
+        CookieBridge.prepareRequest(endpoint)
         val r = Http.request(url = endpoint, headers = headers)
         if (r.code == -1) return PanjinFetch.Error("无法连接盘锦自助中心，请检查网络后重试")
         if (r.code == 401 || r.code == 403) return PanjinFetch.NeedLogin("盘锦校园网登录已过期")
         if (r.code in 300..399) {
-            val location = r.headers["Location"].orEmpty()
+            val location = (r.headers["location"] ?: r.headers["Location"]).orEmpty()
             return if (location.contains("sam-sso", ignoreCase = true) ||
                 location.contains("sso.dlut.edu.cn", ignoreCase = true) ||
                 location.contains("login", ignoreCase = true) ||
