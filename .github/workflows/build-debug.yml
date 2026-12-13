@@ -1,0 +1,50 @@
+name: Build Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - fix/panjin-redirect-header
+  workflow_dispatch:
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build KMP Android debug APK
+        run: |
+          ./gradlew :composeApp:assembleDebug --no-daemon \
+            -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvmargs=-Xmx2g
+
+      - name: Prepare debug APK
+        run: |
+          APK="$(find composeApp/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "::error::没有找到 composeApp debug APK"
+            exit 1
+          fi
+          cp "$APK" MyDUT-debug.apk
+          ls -lh MyDUT-debug.apk
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyDUT-debug-apk
+          path: MyDUT-debug.apk
+          if-no-files-found: error
+          retention-days: 14
