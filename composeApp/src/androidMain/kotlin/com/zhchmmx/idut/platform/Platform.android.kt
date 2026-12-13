@@ -113,6 +113,10 @@ actual object CookieBridge {
     actual fun resetSystemCookieStore() {
         // Android 只有一套 CookieManager，没有需要单独清的旁路存储。
     }
+
+    actual suspend fun prepareRequest(url: String) {
+        // OkHttp 没有内置 CookieJar，Cookie 头就是调用方拼的那一份，无需预置。
+    }
 }
 
 actual object RsaCipher {

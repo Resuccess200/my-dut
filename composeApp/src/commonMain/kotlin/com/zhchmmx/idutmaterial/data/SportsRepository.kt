@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.zhchmmx.idut.json.JSONObject
 import com.zhchmmx.idut.http.Http
+import com.zhchmmx.idut.platform.CookieBridge
 import com.zhchmmx.idutmaterial.compat.LocalTime
 
 data class CampusRunSnapshot(
@@ -583,6 +584,9 @@ object SportsRepository {
         headers["Origin"] = session.apiBase.trimEnd('/')
         headers["Referer"] = session.apiBase
         if (cookie.isNotBlank()) headers["Cookie"] = cookie
+        // iOS 的 NSURLSession 不认手工 Cookie 头，得先把会话 Cookie 灌进它的存储；
+        // Android 是空实现，行为不变。
+        CookieBridge.prepareRequest(session.apiBase)
         val r = Http.request(
             url = session.apiBase + path,
             method = "POST",
@@ -599,7 +603,10 @@ object SportsRepository {
             val code = r.code
             if (code < 0) throw SportsNetworkException(r.error.orEmpty())
             if (code in 300..399 || code == 401 || code == 403) {
-                throw SportsAuthExpiredException(true, "HTTP $code")
+                // 302 的 Location 会告诉我们到底是被踢回登录页，还是别的地方。
+                val location = r.headers["location"].orEmpty()
+                val hint = if (location.isNotBlank()) "｜→" + location.take(80) else ""
+                throw SportsAuthExpiredException(true, "HTTP $code$hint")
             }
             if (code !in 200..299) throw SportsServerException("HTTP $code")
 

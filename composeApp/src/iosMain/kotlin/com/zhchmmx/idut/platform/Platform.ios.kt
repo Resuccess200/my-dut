@@ -176,6 +176,50 @@ actual object CookieBridge {
         return best.values.joinToString("; ") { "${it.name}=${it.value}" }
     }
 
+    /**
+     * 把镜像里的 Cookie 灌进 NSURLSession 的那套 Cookie 存储。
+     *
+     * Ktor 的 Darwin 引擎走 NSURLSession，而 NSURLSession 只认 NSHTTPCookieStorage：
+     * 手工拼的 Cookie 头要么被忽略，要么和存储里的旧票叠成两份同名 Cookie，
+     * 网关看到两份票会直接 302 回登录页。所以每次请求前，先用当前镜像
+     * 重建这个域的 Cookie，让真正发出去的 Cookie 和网页里完全一致。
+     */
+    actual suspend fun prepareRequest(url: String) {
+        val nsUrl = NSURL.URLWithString(url) ?: return
+        val host = urlHost(url)
+        if (host.isBlank()) return
+        val path = url.substringAfter("://", url).substringAfter('/', "").let { "/$it" }
+            .substringBefore('?')
+        val secure = url.startsWith("https", ignoreCase = true)
+        val now = nowMillis()
+        val cookies = locked {
+            mirror.filter { c ->
+                c.expiresAt > now && matchesDomain(host, c) && path.startsWith(c.path)
+            }
+        }
+        withContext(Dispatchers.Main) {
+            val storage = NSHTTPCookieStorage.sharedHTTPCookieStorage ?: return@withContext
+            // 先清掉这个域上所有旧票，避免同名新旧叠加。
+            storage.cookies?.toList()?.forEach { item ->
+                val cookie = item as? NSHTTPCookie ?: return@forEach
+                val domain = cookie.domain.removePrefix(".")
+                if (host == domain || host.endsWith(".$domain")) storage.deleteCookie(cookie)
+            }
+            for (item in cookies) {
+                val header = buildString {
+                    append(item.name).append('=').append(item.value)
+                    append("; Path=").append(item.path.ifBlank { "/" })
+                    if (!item.hostOnly) append("; Domain=").append(item.domain)
+                    if (secure) append("; Secure")
+                }
+                val fields = mapOf<Any?, Any?>("Set-Cookie" to header)
+                NSHTTPCookie.cookiesWithResponseHeaderFields(fields, nsUrl)
+                    .mapNotNull { it as? NSHTTPCookie }
+                    .forEach { storage.setCookie(it) }
+            }
+        }
+    }
+
     private fun matchesDomain(host: String, cookie: Mirrored): Boolean {
         val domain = cookie.domain.removePrefix(".")
         return if (cookie.hostOnly) host == domain

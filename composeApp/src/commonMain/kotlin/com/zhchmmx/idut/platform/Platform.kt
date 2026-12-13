@@ -27,6 +27,14 @@ expect object CookieBridge {
     suspend fun syncFromPlatform()
     /** iOS：清掉 NSURLSession 那套遗留 Cookie；Android 无对应物，空实现。 */
     fun resetSystemCookieStore()
+
+    /**
+     * 发请求前，把当前会话 Cookie 预置到平台自己的 HTTP Cookie 栈。
+     *
+     * iOS 的 NSURLSession 只认 NSHTTPCookieStorage，手工拼的 Cookie 头不一定生效；
+     * Android 的 OkHttp 没有 CookieJar，手工头就是全部，所以是空实现。
+     */
+    suspend fun prepareRequest(url: String)
 }
 
 /** RSA/ECB/PKCS1Padding 加密（登录密码），公钥内置在各平台实现里。 */

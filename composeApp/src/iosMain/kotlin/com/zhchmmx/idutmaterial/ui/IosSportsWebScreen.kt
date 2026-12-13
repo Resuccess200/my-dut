@@ -83,6 +83,7 @@ fun IosSportsWebScreen(route: IosRoute.SportsWeb, onBack: () -> Unit) {
     var targetReloads by remember { mutableStateOf(0) }
     var idleChecks by remember { mutableStateOf(0) }
     var sessionAccepted by remember { mutableStateOf(false) }
+    var gatewayReloaded by remember { mutableStateOf(false) }
     var captureAttempts by remember { mutableStateOf(0) }
     var usedDirectFallback by remember { mutableStateOf(false) }
     val pollJob = remember { mutableStateOf<Job?>(null) }
@@ -180,7 +181,11 @@ fun IosSportsWebScreen(route: IosRoute.SportsWeb, onBack: () -> Unit) {
                 status = "正在读取平台登录态…"
                 captureSession(
                     controller, context, scope, captureAttempts, sessionAccepted,
-                    route, onBack,
+                    route, onBack, gatewayReloaded,
+                    onGatewayReload = {
+                        gatewayReloaded = true
+                        controller.reload()
+                    },
                     onAccepted = {
                         sessionAccepted = true
                         status = "已连接体育平台"
@@ -317,6 +322,8 @@ private fun captureSession(
     alreadyAccepted: Boolean,
     route: IosRoute.SportsWeb,
     onBack: () -> Unit,
+    gatewayReloaded: Boolean,
+    onGatewayReload: () -> Unit,
     onAccepted: () -> Unit,
     onStatus: (String) -> Unit
 ) {
@@ -338,12 +345,14 @@ private fun captureSession(
         val userAgent = json?.optString("userAgent").orEmpty()
         val bodyKeys = json?.optString("bodyKeys").orEmpty()
         val probeDetail = json?.optString("authAbnormal").orEmpty()
+        // 页面自己那发请求的状态码：302 说明连页面都被网关踢回登录页。
+        val authStatus = json?.optInt("authStatus", 0) ?: 0
         if (token.isBlank() || apiBase.isBlank()) {
             scope.launch {
                 delay(1_000L)
                 captureSession(
                     controller, context, scope, attempt + 1, alreadyAccepted,
-                    route, onBack, onAccepted, onStatus
+                    route, onBack, gatewayReloaded, onGatewayReload, onAccepted, onStatus
                 )
             }
             return@evaluate
@@ -366,13 +375,26 @@ private fun captureSession(
                 Diagnostics.log(
                     context,
                     "探活失败｜token=$source($header)｜abnormal=${probeDetail.ifBlank { "无" }}｜" +
-                        "body=${bodyKeys.ifBlank { "无" }}｜" +
+                        "body=${bodyKeys.ifBlank { "无" }}｜page=${authStatus}｜" +
                         probe.detail.take(120)
                 )
+                // 302 = 网关不认这份会话。网页走一次完整跳转，CAS 会自动重新登录
+                // 并把新票写回 WK；同步完再探一次。只自动来一次，避免无限刷新。
+                val gatewayExpired = probe.detail.contains("302") || authStatus == 302
+                if (gatewayExpired && !gatewayReloaded) {
+                    onStatus("校园网关登录已过期，正在自动重新登录…")
+                    onGatewayReload()
+                    delay(6_000L)
+                    captureSession(
+                        controller, context, scope, attempt + 1, alreadyAccepted,
+                        route, onBack, true, onGatewayReload, onAccepted, onStatus
+                    )
+                    return@launch
+                }
                 delay(if (probe.state == SportsProbeState.REJECTED) 3_000L else 1_500L)
                 captureSession(
                     controller, context, scope, attempt + 1, alreadyAccepted,
-                    route, onBack, onAccepted, onStatus
+                    route, onBack, gatewayReloaded, onGatewayReload, onAccepted, onStatus
                 )
             }
         }
