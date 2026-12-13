@@ -79,13 +79,8 @@ fun ServicesScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${allModules.size} 个校园服务入口",
+                        text = "长按服务可以添加到首页",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "长按任意服务可以加到首页",
-                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

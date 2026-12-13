@@ -110,7 +110,8 @@ fun HomeScreen(
     val shortcuts = remember(shortcutIds, allModules) {
         shortcutIds.mapNotNull { id -> allModules.firstOrNull { it.id == id } }
     }
-    var showShortcutEditor by remember { mutableStateOf(false) }
+    // 「编辑」进入编辑模式：长按可拖动排序、每个图标带删除叉；「完成」退出。
+    var editMode by remember { mutableStateOf(false) }
     val updateShortcuts: (List<String>) -> Unit = { ids ->
         shortcutIds = ids
         HomeShortcutStore.save(context, ids)
@@ -496,8 +497,8 @@ fun HomeScreen(
         item {
             SectionTitle(
                 text = "常用服务",
-                action = "编辑",
-                onAction = { showShortcutEditor = true }
+                action = if (editMode) "完成" else "编辑",
+                onAction = { editMode = !editMode }
             )
         }
 
@@ -523,9 +524,11 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { showShortcutEditor = true }) {
-                            Text("去添加")
-                        }
+                        Text(
+                            text = "去「服务」页长按任意服务，就能加到首页。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -534,39 +537,26 @@ fun HomeScreen(
                 ModuleGrid(
                     modules = shortcuts,
                     onOpen = onOpenModule,
-                    onReorder = { from, to ->
-                        if (from in shortcutIds.indices && to in shortcutIds.indices) {
-                            val mutable = shortcutIds.toMutableList()
-                            val item = mutable.removeAt(from)
-                            mutable.add(to, item)
-                            updateShortcuts(mutable)
+                    editMode = editMode,
+                    onReorder = { ids ->
+                        // 拖动只改了可见顺序，退出编辑模式前不落盘也无所谓，松手即提交。
+                        if (ids.size == shortcutIds.size && ids.toSet() == shortcutIds.toSet()) {
+                            updateShortcuts(ids)
                         }
-                    }
+                    },
+                    onRemove = { id -> updateShortcuts(shortcutIds - id) }
                 )
             }
-            item {
-                Text(
-                    text = "长按图标可以拖动排序，点「编辑」可以增删。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (editMode) {
+                item {
+                    Text(
+                        text = "长按图标拖动排序，点右上角的叉可以移除。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
-    }
-
-    if (showShortcutEditor) {
-        HomeShortcutEditorSheet(
-            shortcuts = shortcuts,
-            allModules = allModules,
-            onRemove = { id -> updateShortcuts(shortcutIds - id) },
-            onAdd = { id ->
-                if (allModules.any { it.id == id } && id !in shortcutIds) {
-                    updateShortcuts(shortcutIds + id)
-                }
-            },
-            onReset = { updateShortcuts(HomeShortcutStore.defaultIds()) },
-            onDismiss = { showShortcutEditor = false }
-        )
     }
 }
 

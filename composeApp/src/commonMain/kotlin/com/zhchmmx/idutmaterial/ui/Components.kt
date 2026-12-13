@@ -1,5 +1,9 @@
 package com.zhchmmx.idutmaterial.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -10,12 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Icon
@@ -24,13 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -38,11 +48,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.zhchmmx.idutmaterial.data.CampusModule
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
@@ -102,93 +115,173 @@ fun ModuleGrid(
     modules: List<CampusModule>,
     onOpen: (CampusModule) -> Unit,
     columns: Int = 4,
-    onReorder: ((Int, Int) -> Unit)? = null
+    /** 编辑模式：只有开着才允许长按拖动，也才显示右上角的删除叉。 */
+    editMode: Boolean = false,
+    /** 拖动松手后提交新的顺序（按 id 给出完整顺序）。 */
+    onReorder: ((List<String>) -> Unit)? = null,
+    onRemove: ((String) -> Unit)? = null
 ) {
-    // 每个格子当前在屏幕上的位置：拖动时按手指落点判断落在谁身上。
-    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val byId = remember(modules) { modules.associateBy { it.id } }
+    var previewIds by remember(modules) { mutableStateOf(modules.map { it.id }) }
     var draggingId by remember { mutableStateOf<String?>(null) }
-    var hoverId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var dragPointer by remember { mutableStateOf(Offset.Zero) }
-    var dragStartBounds by remember { mutableStateOf(Rect.Zero) }
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    var dragWidth by remember { mutableStateOf(0f) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    val slotBounds = remember { mutableStateMapOf<String, Rect>() }
+    val shift = remember { mutableStateMapOf<String, Animatable<Offset, AnimationVector2D>>() }
+    var snapshot by remember { mutableStateOf<Map<String, Offset>?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        modules.chunked(columns).forEach { rowItems ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                rowItems.forEach { module ->
-                    val dragging = draggingId == module.id
-                    val hovered = hoverId == module.id
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .onGloballyPositioned { bounds[module.id] = it.boundsInRoot() }
-                            .zIndex(if (dragging) 2f else 0f)
-                            .graphicsLayer {
-                                if (dragging) {
-                                    translationX = dragOffset.x
-                                    translationY = dragOffset.y
-                                    scaleX = 1.07f
-                                    scaleY = 1.07f
-                                    shadowElevation = 12.dp.toPx()
-                                    shape = RoundedCornerShape(20.dp)
-                                } else if (hovered) {
-                                    scaleX = 1.04f
-                                    scaleY = 1.04f
+    // 预览顺序变了之后，等这一帧布局完成就把快照清掉，
+    // 否则之后无关的重新布局会被误当成一次位移再播一遍动画。
+    LaunchedEffect(previewIds) {
+        withFrameNanos { }
+        snapshot = null
+    }
+
+    Box(modifier = Modifier.onGloballyPositioned { gridOrigin = it.boundsInRoot().topLeft }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            previewIds.chunked(columns).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowItems.forEach { id ->
+                        val module = byId[id] ?: return@forEach
+                        val dragging = draggingId == id
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    slotBounds[id] = rect
+                                    // 让位动画：从上一帧的位置滑到新位置。
+                                    val snap = snapshot
+                                    val prev = snap?.get(id)
+                                    if (prev != null && prev != rect.topLeft) {
+                                        val anim = shift.getOrPut(id) {
+                                            Animatable(Offset.Zero, Offset.VectorConverter)
+                                        }
+                                        scope.launch {
+                                            anim.snapTo(prev - rect.topLeft)
+                                            anim.animateTo(Offset.Zero, tween(220))
+                                        }
+                                    }
+                                }
+                                .graphicsLayer {
+                                    val offset = shift[id]?.value ?: Offset.Zero
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                }
+                                .then(
+                                    if (!editMode || onReorder == null) Modifier
+                                    else Modifier.pointerInput(id, editMode) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { local ->
+                                                draggingId = id
+                                                dragPointer = (slotBounds[id]?.topLeft ?: Offset.Zero) + local
+                                                grab = local
+                                                dragWidth = slotBounds[id]?.width ?: 0f
+                                            },
+                                            onDrag = { change, delta ->
+                                                change.consume()
+                                                dragPointer += delta
+                                                val moving = draggingId ?: return@detectDragGesturesAfterLongPress
+                                                val target = previewIds.firstOrNull { other ->
+                                                    other != moving && slotBounds[other]?.contains(dragPointer) == true
+                                                }
+                                                if (target != null) {
+                                                    val next = previewIds.toMutableList()
+                                                    next.remove(moving)
+                                                    val at = next.indexOf(target)
+                                                    if (at >= 0) {
+                                                        next.add(at, moving)
+                                                        if (next != previewIds) {
+                                                            snapshot = slotBounds.mapValues { it.value.topLeft }
+                                                            previewIds = next
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val committed = previewIds
+                                                draggingId = null
+                                                if (committed.map { it } != modules.map { it.id }) {
+                                                    onReorder?.invoke(committed)
+                                                }
+                                            },
+                                            onDragCancel = { draggingId = null }
+                                        )
+                                    }
+                                )
+                        ) {
+                            // 被拎起来的那个只留一个看不见的占位，其他图标就是围着它让位。
+                            if (dragging) {
+                                ModuleTile(
+                                    module = module,
+                                    onClick = {},
+                                    modifier = Modifier.fillMaxWidth().alpha(0f)
+                                )
+                            } else {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    ModuleTile(
+                                        module = module,
+                                        onClick = { if (!editMode) onOpen(module) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (editMode && onRemove != null) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 6.dp, y = (-6).dp)
+                                                .size(22.dp)
+                                                .clickable { onRemove(module.id) }
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "从首页移除",
+                                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.padding(4.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            .then(
-                                if (onReorder == null) Modifier else Modifier.pointerInput(module.id, modules) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { local ->
-                                            draggingId = module.id
-                                            hoverId = null
-                                            dragStartBounds = bounds[module.id] ?: Rect.Zero
-                                            dragPointer = dragStartBounds.topLeft + local
-                                            dragOffset = Offset.Zero
-                                        },
-                                        onDrag = { change, delta ->
-                                            change.consume()
-                                            dragOffset += delta
-                                            dragPointer += delta
-                                            val current = draggingId ?: return@detectDragGesturesAfterLongPress
-                                            hoverId = modules.firstOrNull { other ->
-                                                other.id != current &&
-                                                    bounds[other.id]?.contains(dragPointer) == true
-                                            }?.id
-                                        },
-                                        onDragEnd = {
-                                            val current = draggingId
-                                            val target = hoverId
-                                            draggingId = null
-                                            hoverId = null
-                                            dragOffset = Offset.Zero
-                                            if (current != null && target != null) {
-                                                val from = modules.indexOfFirst { it.id == current }
-                                                val to = modules.indexOfFirst { it.id == target }
-                                                if (from >= 0 && to >= 0 && from != to) {
-                                                    onReorder?.invoke(from, to)
-                                                }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            draggingId = null
-                                            hoverId = null
-                                            dragOffset = Offset.Zero
-                                        }
-                                    )
-                                }
-                            )
-                    ) {
-                        ModuleTile(
-                            module = module,
-                            onClick = { onOpen(module) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        }
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
-                repeat(columns - rowItems.size) {
-                    Spacer(Modifier.weight(1f))
-                }
+            }
+        }
+
+        // 跟着手指走的那一层：放大、带阴影，盖在所有格子上面。
+        val movingId = draggingId
+        val moving = movingId?.let { byId[it] }
+        if (moving != null) {
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (dragPointer.x - grab.x - gridOrigin.x).roundToInt(),
+                            (dragPointer.y - grab.y - gridOrigin.y).roundToInt()
+                        )
+                    }
+                    .width(with(density) { dragWidth.toDp() })
+                    .graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        shadowElevation = 14.dp.toPx()
+                        shape = RoundedCornerShape(20.dp)
+                    }
+            ) {
+                ModuleTile(
+                    module = moving,
+                    onClick = {},
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
