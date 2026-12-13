@@ -1,0 +1,49 @@
+{
+  "forms": [
+    {
+      "name": "schedule_overview",
+      "displayName": "$string:widget_schedule_label",
+      "description": "$string:widget_schedule_desc",
+      "src": "./ets/widget/ScheduleWidgetCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDynamic": true,
+      "isDefault": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "06:30",
+      "updateDuration": 1,
+      "defaultDimension": "2*4",
+      "supportDimensions": [
+        "2*2",
+        "2*4",
+        "4*4"
+      ]
+    },
+    {
+      "name": "card_balance",
+      "displayName": "$string:widget_card_label",
+      "description": "$string:widget_card_desc",
+      "src": "./ets/widget/CardWidgetCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDynamic": true,
+      "isDefault": false,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "08:00",
+      "updateDuration": 1,
+      "defaultDimension": "2*2",
+      "supportDimensions": [
+        "1*2",
+        "2*2"
+      ]
+    }
+  ]
+}

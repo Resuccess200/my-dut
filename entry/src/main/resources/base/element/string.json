@@ -1,0 +1,84 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "My大工 HarmonyOS NEXT 校园助手"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "My大工主入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "My大工"
+    },
+    {
+      "name": "perm_internet_reason",
+      "value": "访问大连理工大学校园网、教务、一卡通、消息与体育服务"
+    },
+    {
+      "name": "perm_network_info_reason",
+      "value": "判断当前是否处于 Wi-Fi 校园网链路并读取本机 IPv4 地址"
+    },
+    {
+      "name": "perm_location_reason",
+      "value": "用于校园地图定位桥接与校园跑状态监测"
+    },
+    {
+      "name": "perm_approx_location_reason",
+      "value": "用于校园地图定位桥接与校园跑状态监测"
+    },
+    {
+      "name": "perm_camera_reason",
+      "value": "用于扫描校园二维码与网页扫码登录"
+    },
+    {
+      "name": "perm_calendar_reason",
+      "value": "用于将大工考试日程同步到华为日历并设置考前提醒"
+    },
+    {
+      "name": "perm_reminder_reason",
+      "value": "用于上课前与考试前的本地定时提醒"
+    },
+    {
+      "name": "perm_keep_bg_reason",
+      "value": "用于在校园跑进行期间维持后台监测心跳"
+    },
+    {
+      "name": "perm_vibrate_reason",
+      "value": "用于网页交互与扫码震动反馈"
+    },
+    {
+      "name": "widget_form_desc",
+      "value": "My大工桌面服务卡片"
+    },
+    {
+      "name": "widget_card_label",
+      "value": "玉兰卡余额"
+    },
+    {
+      "name": "widget_card_desc",
+      "value": "快速查看已同步的玉兰卡余额"
+    },
+    {
+      "name": "widget_schedule_label",
+      "value": "当前与下节课"
+    },
+    {
+      "name": "widget_schedule_desc",
+      "value": "桌面实时展示当前课程、教室位置与接下来的课程"
+    },
+    {
+      "name": "shortcut_virtual_card",
+      "value": "虚拟卡"
+    },
+    {
+      "name": "shortcut_scan",
+      "value": "扫一扫"
+    },
+    {
+      "name": "shortcut_schedule",
+      "value": "课程表"
+    }
+  ]
+}

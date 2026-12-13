@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">My大工</string>
-    <string name="login">登录统一身份认证</string>
-    <string name="logout">退出登录</string>
-    <string name="widget_schedule_desc">一周课表（4×4），按星期显示本周课程</string>
-    <string name="widget_card_desc">玉兰卡余额（2×2），点击查看流水</string>
-</resources>

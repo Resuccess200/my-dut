@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "com.leoleo66.mydut",
+    "vendor": "example",
+    "versionCode": 1000901,
+    "versionName": "1.9.1",
+    "buildVersion": "1",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

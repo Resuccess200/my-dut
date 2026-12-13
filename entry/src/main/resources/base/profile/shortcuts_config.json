@@ -1,0 +1,49 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "id_virtual_card",
+      "label": "$string:shortcut_virtual_card",
+      "icon": "$media:shortcut_virtual_card",
+      "wants": [
+        {
+          "bundleName": "com.leoleo66.mydut",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "targetRoute": "VirtualCard"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "id_scan",
+      "label": "$string:shortcut_scan",
+      "icon": "$media:shortcut_scan",
+      "wants": [
+        {
+          "bundleName": "com.leoleo66.mydut",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "targetRoute": "EcardScan"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "id_schedule",
+      "label": "$string:shortcut_schedule",
+      "icon": "$media:shortcut_schedule",
+      "wants": [
+        {
+          "bundleName": "com.leoleo66.mydut",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "targetRoute": "Schedule"
+          }
+        }
+      ]
+    }
+  ]
+}
